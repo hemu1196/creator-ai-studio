@@ -1,0 +1,38 @@
+# Environments
+venv/
+backend/venv/
+node_modules/
+frontend/node_modules/
+.next/
+frontend/.next/
+
+# Storage / Renders
+storage/videos/*
+!storage/videos/.gitkeep
+storage/audio/*
+!storage/audio/.gitkeep
+storage/transcripts/*
+!storage/transcripts/.gitkeep
+storage/thumbnails/*
+!storage/thumbnails/.gitkeep
+storage/watermarks/*
+!storage/watermarks/.gitkeep
+storage/renders/*
+!storage/renders/.gitkeep
+storage/exports/*
+!storage/exports/.gitkeep
+storage/temp/*
+!storage/temp/.gitkeep
+storage/test_output/*
+!storage/test_output/.gitkeep
+storage/*.db
+storage/*.db-journal
+
+# Python & System
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+backend/.pytest_cache/
+.DS_Store
+*.log

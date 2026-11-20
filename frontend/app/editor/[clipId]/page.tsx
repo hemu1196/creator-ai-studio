@@ -1,0 +1,708 @@
+"use client";
+
+import { useEffect, useState, useRef } from "react";
+import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  ArrowLeft, Sparkles, Download, Play, Pause, Save, Upload,
+  Palette, Sliders, Video, CheckCircle, RefreshCw, Layers, Shield
+} from "lucide-react";
+
+export default function ClipEditorPage() {
+  const { clipId } = useParams() as { clipId: string };
+  const router = useRouter();
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+
+  const [clip, setClip] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isRendering, setIsRendering] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+
+  // Editable fields
+  const [title, setTitle] = useState("");
+  const [startTime, setStartTime] = useState(0);
+  const [endTime, setEndTime] = useState(0);
+  const [framingStyle, setFramingStyle] = useState("center");
+  const [captionPreset, setCaptionPreset] = useState("Modern Pop");
+  const [resolution, setResolution] = useState("1080p");
+
+  // Watermark Studio state
+  const [watermarkType, setWatermarkType] = useState<"none" | "text" | "logo" | "both">("none");
+  const [watermarkText, setWatermarkText] = useState("@CreatorStudio");
+  const [watermarkLogoPath, setWatermarkLogoPath] = useState<string | null>(null);
+  const [watermarkLogoPreview, setWatermarkLogoPreview] = useState<string | null>(null);
+  const [watermarkPosition, setWatermarkPosition] = useState("top_right");
+  const [watermarkScale, setWatermarkScale] = useState(0.18);
+  const [watermarkOpacity, setWatermarkOpacity] = useState(0.85);
+  const [watermarkColor, setWatermarkColor] = useState("#FFFFFF");
+  const [watermarkTiming, setWatermarkTiming] = useState("entire");
+  const [timingStart, setTimingStart] = useState(0);
+  const [timingEnd, setTimingEnd] = useState(0);
+
+  // Playback state
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+
+  const fetchClip = async () => {
+    try {
+      const res = await fetch(`/api/clips/${clipId}`);
+      if (!res.ok) throw new Error("Clip not found.");
+      const data = await res.json();
+      setClip(data);
+
+      setTitle(data.title);
+      setStartTime(data.start_time);
+      setEndTime(data.end_time);
+      setFramingStyle(data.framing_style || "center");
+      setCaptionPreset(data.caption_preset || "Modern Pop");
+      setResolution(data.render_resolution || "1080p");
+
+      if (data.watermark_config) {
+        const wm = data.watermark_config;
+        setWatermarkType(wm.type || "none");
+        setWatermarkText(wm.text || "");
+        setWatermarkLogoPath(wm.logo_path || null);
+        setWatermarkPosition(wm.position || "top_right");
+        setWatermarkScale(wm.scale || 0.18);
+        setWatermarkOpacity(wm.opacity || 0.85);
+        setWatermarkColor(wm.color || "#FFFFFF");
+        setWatermarkTiming(wm.timing_mode || "entire");
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchClip();
+  }, [clipId]);
+
+  // Video time update tracker
+  const handleTimeUpdate = () => {
+    if (!videoRef.current) return;
+    const t = videoRef.current.currentTime;
+    setCurrentTime(t);
+    // Loop playback within clip boundaries
+    if (t >= endTime) {
+      videoRef.current.currentTime = startTime;
+    }
+  };
+
+  const togglePlay = () => {
+    if (!videoRef.current) return;
+    if (isPlaying) {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    } else {
+      if (videoRef.current.currentTime < startTime || videoRef.current.currentTime >= endTime) {
+        videoRef.current.currentTime = startTime;
+      }
+      videoRef.current.play();
+      setIsPlaying(true);
+    }
+  };
+
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const fd = new FormData();
+    fd.append("file", file);
+
+    try {
+      const res = await fetch("/api/watermark/upload-logo", { method: "POST", body: fd });
+      if (!res.ok) throw new Error("Logo upload failed.");
+      const data = await res.json();
+      setWatermarkLogoPath(data.logo_path);
+      setWatermarkLogoPreview(data.preview_url);
+      if (watermarkType === "none" || watermarkType === "text") {
+        setWatermarkType("logo");
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    setSaveMessage(null);
+
+    const payload = {
+      title,
+      start_time: startTime,
+      end_time: endTime,
+      framing_style: framingStyle,
+      caption_preset: captionPreset,
+      render_resolution: resolution,
+      watermark_config: {
+        type: watermarkType,
+        text: watermarkText,
+        logo_path: watermarkLogoPath,
+        position: watermarkPosition,
+        scale: watermarkScale,
+        opacity: watermarkOpacity,
+        color: watermarkColor,
+        timing_mode: watermarkTiming,
+        timing_start: timingStart,
+        timing_end: timingEnd || (endTime - startTime),
+      },
+    };
+
+    try {
+      const res = await fetch(`/api/clips/${clipId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error("Failed to save changes.");
+      setSaveMessage("Changes saved successfully!");
+      setTimeout(() => setSaveMessage(null), 3000);
+      fetchClip();
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRender = async () => {
+    // Save first then trigger render
+    await handleSave();
+    setIsRendering(true);
+
+    try {
+      await fetch(`/api/clips/${clipId}/render`, { method: "POST" });
+      // Poll until rendered
+      const checkInterval = setInterval(async () => {
+        const r = await fetch(`/api/clips/${clipId}`);
+        const d = await r.json();
+        if (d.status === "rendered") {
+          setIsRendering(false);
+          clearInterval(checkInterval);
+          fetchClip();
+        }
+      }, 2000);
+    } catch (err) {
+      console.error(err);
+      setIsRendering(false);
+    }
+  };
+
+  const handleSaveAsBrandKit = async () => {
+    const brandName = prompt("Enter a name for this Brand Kit preset:", title || "My Brand Kit");
+    if (!brandName) return;
+
+    try {
+      await fetch("/api/brand-kits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: brandName,
+          logo_path: watermarkLogoPath,
+          text_watermark: watermarkText,
+          watermark_type: watermarkType,
+          position: watermarkPosition,
+          scale: watermarkScale,
+          opacity: watermarkOpacity,
+          color: watermarkColor,
+          timing_mode: watermarkTiming,
+          caption_preset: captionPreset,
+          is_default: false,
+        }),
+      });
+      alert(`Brand Kit "${brandName}" saved successfully! Available in all projects.`);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-500 border-t-transparent" />
+      </div>
+    );
+  }
+
+  // Positioning classes for live watermark preview
+  const positionClasses: Record<string, string> = {
+    top_left: "top-4 left-4",
+    top_center: "top-4 left-1/2 -translate-x-1/2",
+    top_right: "top-4 right-4",
+    middle_left: "top-1/2 left-4 -translate-y-1/2",
+    center: "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2",
+    middle_right: "top-1/2 right-4 -translate-y-1/2",
+    bottom_left: "bottom-16 left-4",
+    bottom_center: "bottom-16 left-1/2 -translate-x-1/2",
+    bottom_right: "bottom-16 right-4",
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      {/* Top Header */}
+      <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-5 sm:flex-row sm:items-center">
+        <div>
+          <Link
+            href={`/projects/${clip?.project_id}`}
+            className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white mb-2"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back to All Clips</span>
+          </Link>
+          <div className="flex items-center gap-3">
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="text-xl sm:text-2xl font-bold bg-transparent text-white border-b border-dashed border-white/30 focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Action Controls */}
+        <div className="flex items-center gap-3">
+          {saveMessage && (
+            <span className="text-xs text-emerald-400 font-semibold">{saveMessage}</span>
+          )}
+
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={isSaving}
+            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-white hover:bg-white/10"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>Save Settings</span>
+          </button>
+
+          {clip?.status === "rendered" && clip?.rendered_video_path ? (
+            <a
+              href={`/storage/renders/${clip.id}.mp4`}
+              download={`${title.replace(/[^a-zA-Z0-9]/g, "_")}.mp4`}
+              className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-lg hover:bg-emerald-500"
+            >
+              <Download className="h-4 w-4" />
+              <span>Download MP4</span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled={isRendering}
+              onClick={handleRender}
+              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 px-5 py-2 text-xs font-bold text-white shadow-lg hover:opacity-95 disabled:opacity-50"
+            >
+              {isRendering ? (
+                <>
+                  <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                  <span>Rendering 1080p...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Render Final Short</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Editor Main Canvas & Tool Panels */}
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
+        {/* Left: 9:16 Video Canvas with Live Overlays */}
+        <div className="lg:col-span-5 flex flex-col items-center">
+          <div className="glass-card relative aspect-[9/16] w-full max-w-[340px] overflow-hidden rounded-2xl border border-white/15 bg-black shadow-2xl">
+            {/* Native Video Stream */}
+            <video
+              ref={videoRef}
+              src={clip?.rendered_video_path ? `/storage/renders/${clip.id}.mp4` : `/storage/videos/${clip?.project?.source_filename ? clip?.project_id + "." + clip?.project?.source_filename.split(".").pop() : ""}`}
+              onTimeUpdate={handleTimeUpdate}
+              className={`h-full w-full ${framingStyle === "center" ? "object-cover" : "object-contain bg-black/90"}`}
+            />
+
+            {/* LIVE WATERMARK OVERLAY PREVIEW */}
+            {watermarkType !== "none" && (
+              <div
+                className={`pointer-events-none absolute ${positionClasses[watermarkPosition] || "top-4 right-4"} flex items-center gap-2 rounded-full px-3 py-1.5 backdrop-blur-md shadow-md border border-white/20`}
+                style={{
+                  backgroundColor: "rgba(10, 10, 15, 0.7)",
+                  opacity: watermarkOpacity,
+                }}
+              >
+                {(watermarkType === "logo" || watermarkType === "both") && (watermarkLogoPreview || watermarkLogoPath) && (
+                  <img
+                    src={watermarkLogoPreview || `/storage/watermarks/${watermarkLogoPath?.split("/").pop()}`}
+                    alt="Logo"
+                    className="h-5 w-auto object-contain"
+                  />
+                )}
+                {(watermarkType === "text" || watermarkType === "both") && watermarkText && (
+                  <span
+                    className="text-xs font-bold"
+                    style={{ color: watermarkColor }}
+                  >
+                    {watermarkText}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* LIVE CAPTION PREVIEW */}
+            {captionPreset !== "None" && (
+              <div className="pointer-events-none absolute bottom-14 left-4 right-4 text-center">
+                <div className="inline-block rounded-2xl bg-black/75 px-4 py-2 border border-white/10 shadow-lg">
+                  <p className="text-xs font-bold text-white">
+                    Transforming content with{" "}
+                    <span className="text-yellow-300 underline font-extrabold">
+                      active captions
+                    </span>
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Center Play/Pause button toggle */}
+            <button
+              onClick={togglePlay}
+              className="absolute inset-0 flex items-center justify-center bg-transparent group"
+            >
+              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md opacity-0 group-hover:opacity-100 transition shadow-xl">
+                {isPlaying ? <Pause className="h-6 w-6" /> : <Play className="h-6 w-6 fill-white" />}
+              </div>
+            </button>
+          </div>
+
+          {/* Timeline & Scrubber */}
+          <div className="mt-4 w-full max-w-[340px] space-y-2">
+            <div className="flex items-center justify-between text-xs text-gray-400">
+              <span>{currentTime.toFixed(1)}s</span>
+              <span className="font-semibold text-indigo-400">
+                Duration: {(endTime - startTime).toFixed(1)}s
+              </span>
+              <span>{endTime.toFixed(1)}s</span>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={togglePlay}
+                className="rounded-lg bg-white/10 px-3 py-1.5 text-xs text-white hover:bg-white/20"
+              >
+                {isPlaying ? "Pause" : "Play Clip"}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Customization Tabs & Tool Panels */}
+        <div className="lg:col-span-7 space-y-6">
+          {/* Trimming & Boundaries */}
+          <div className="glass-card rounded-2xl p-5 space-y-4">
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <Sliders className="h-4 w-4 text-indigo-400" />
+              <span>Trim & Boundaries (75–90s Recommended)</span>
+            </h2>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs text-gray-400 font-semibold">Start Timestamp (s)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={startTime}
+                  onChange={(e) => setStartTime(parseFloat(e.target.value) || 0)}
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-gray-400 font-semibold">End Timestamp (s)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={endTime}
+                  onChange={(e) => setEndTime(parseFloat(e.target.value) || 0)}
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 9:16 Framing & Resolution */}
+          <div className="glass-card rounded-2xl p-5 space-y-4">
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <Video className="h-4 w-4 text-purple-400" />
+              <span>Framing & Resolution</span>
+            </h2>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <span className="text-xs text-gray-400 font-semibold">Framing Style</span>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFramingStyle("center")}
+                    className={`flex-1 rounded-lg border p-2 text-center text-xs font-medium transition ${
+                      framingStyle === "center"
+                        ? "border-indigo-500 bg-indigo-500/20 text-white"
+                        : "border-white/10 text-gray-400"
+                    }`}
+                  >
+                    Center 9:16 Crop
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFramingStyle("blur_background")}
+                    className={`flex-1 rounded-lg border p-2 text-center text-xs font-medium transition ${
+                      framingStyle === "blur_background"
+                        ? "border-indigo-500 bg-indigo-500/20 text-white"
+                        : "border-white/10 text-gray-400"
+                    }`}
+                  >
+                    Blurred Backdrop
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <span className="text-xs text-gray-400 font-semibold">Export Quality</span>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setResolution("1080p")}
+                    className={`flex-1 rounded-lg border p-2 text-center text-xs font-medium transition ${
+                      resolution === "1080p"
+                        ? "border-purple-500 bg-purple-500/20 text-white"
+                        : "border-white/10 text-gray-400"
+                    }`}
+                  >
+                    1080p (Full HD)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setResolution("720p")}
+                    className={`flex-1 rounded-lg border p-2 text-center text-xs font-medium transition ${
+                      resolution === "720p"
+                        ? "border-purple-500 bg-purple-500/20 text-white"
+                        : "border-white/10 text-gray-400"
+                    }`}
+                  >
+                    720p (Fast)
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Captions Studio */}
+          <div className="glass-card rounded-2xl p-5 space-y-4">
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <Palette className="h-4 w-4 text-yellow-400" />
+              <span>Captions Theme</span>
+            </h2>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {["Modern Pop", "Minimal Clean", "Neon Viral", "Classic Subtitle"].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setCaptionPreset(preset)}
+                  className={`rounded-xl border p-2.5 text-center text-xs font-medium transition ${
+                    captionPreset === preset
+                      ? "border-yellow-500 bg-yellow-500/15 text-white shadow-sm"
+                      : "border-white/10 bg-white/5 text-gray-400 hover:text-white"
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* CUSTOM WATERMARK STUDIO (SECTION 6) */}
+          <div className="glass-card rounded-2xl p-5 space-y-5 border border-pink-500/20">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <Shield className="h-4 w-4 text-pink-400" />
+                <span>Custom Watermark Studio</span>
+              </h2>
+              <button
+                type="button"
+                onClick={handleSaveAsBrandKit}
+                className="text-xs font-semibold text-pink-400 hover:text-pink-300"
+              >
+                + Save as Brand Kit
+              </button>
+            </div>
+
+            {/* Watermark Type Selector */}
+            <div className="grid grid-cols-4 gap-2">
+              {[
+                { id: "none", label: "No Watermark" },
+                { id: "text", label: "Text Watermark" },
+                { id: "logo", label: "Logo Only" },
+                { id: "both", label: "Logo & Text" },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setWatermarkType(t.id as any)}
+                  className={`rounded-xl border p-2 text-center text-xs font-medium transition ${
+                    watermarkType === t.id
+                      ? "border-pink-500 bg-pink-500/20 text-white"
+                      : "border-white/10 bg-white/5 text-gray-400 hover:text-white"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {watermarkType !== "none" && (
+              <div className="space-y-4 pt-2">
+                {/* Text Watermark Input */}
+                {(watermarkType === "text" || watermarkType === "both") && (
+                  <div>
+                    <label className="text-xs text-gray-400 font-semibold">Creator Handle / Text</label>
+                    <input
+                      type="text"
+                      value={watermarkText}
+                      onChange={(e) => setWatermarkText(e.target.value)}
+                      placeholder="@MyCreatorChannel"
+                      className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                )}
+
+                {/* Logo Upload Input */}
+                {(watermarkType === "logo" || watermarkType === "both") && (
+                  <div>
+                    <label className="text-xs text-gray-400 font-semibold">Custom Logo (PNG, Transparent PNG, JPEG, SVG)</label>
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/svg+xml"
+                      className="hidden"
+                      onChange={handleLogoUpload}
+                    />
+                    <div className="mt-1 flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => logoInputRef.current?.click()}
+                        className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-white hover:bg-white/10"
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>Upload Logo</span>
+                      </button>
+                      {watermarkLogoPreview && (
+                        <div className="flex items-center gap-2 rounded-lg bg-black/60 p-1.5 border border-white/10">
+                          <img src={watermarkLogoPreview} alt="Logo preview" className="h-6 w-auto object-contain" />
+                          <span className="text-[10px] text-gray-400">Attached</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* 3x3 Position Selector (Section 6.D) */}
+                <div>
+                  <label className="text-xs text-gray-400 font-semibold block mb-2">
+                    3×3 Watermark Position Matrix
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5 max-w-[240px]">
+                    {[
+                      { id: "top_left", label: "↖ Top L" },
+                      { id: "top_center", label: "↑ Top C" },
+                      { id: "top_right", label: "↗ Top R" },
+                      { id: "middle_left", label: "← Mid L" },
+                      { id: "center", label: "• Center" },
+                      { id: "middle_right", label: "→ Mid R" },
+                      { id: "bottom_left", label: "↙ Btm L" },
+                      { id: "bottom_center", label: "↓ Btm C" },
+                      { id: "bottom_right", label: "↘ Btm R" },
+                    ].map((pos) => (
+                      <button
+                        key={pos.id}
+                        type="button"
+                        onClick={() => setWatermarkPosition(pos.id)}
+                        className={`rounded-lg border py-1.5 text-center text-[11px] font-medium transition ${
+                          watermarkPosition === pos.id
+                            ? "border-pink-500 bg-pink-500/25 text-white font-bold"
+                            : "border-white/10 bg-white/5 text-gray-400 hover:text-white"
+                        }`}
+                      >
+                        {pos.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Opacity & Scale Sliders */}
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <div className="flex justify-between text-xs text-gray-400 mb-1">
+                      <span>Opacity</span>
+                      <span>{Math.round(watermarkOpacity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.2"
+                      max="1.0"
+                      step="0.05"
+                      value={watermarkOpacity}
+                      onChange={(e) => setWatermarkOpacity(parseFloat(e.target.value))}
+                      className="w-full accent-pink-500"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs text-gray-400 mb-1">
+                      <span>Size / Scale</span>
+                      <span>{Math.round(watermarkScale * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.10"
+                      max="0.40"
+                      step="0.02"
+                      value={watermarkScale}
+                      onChange={(e) => setWatermarkScale(parseFloat(e.target.value))}
+                      className="w-full accent-pink-500"
+                    />
+                  </div>
+                </div>
+
+                {/* Timing Selector (Section 6.F) */}
+                <div>
+                  <span className="text-xs text-gray-400 font-semibold block mb-2">
+                    Watermark Timing
+                  </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: "entire", label: "Entire Video" },
+                      { id: "intro", label: "Intro Only (0–5s)" },
+                      { id: "outro", label: "Outro Only (last 5s)" },
+                    ].map((timing) => (
+                      <button
+                        key={timing.id}
+                        type="button"
+                        onClick={() => setWatermarkTiming(timing.id)}
+                        className={`rounded-lg border py-1.5 text-center text-xs font-medium transition ${
+                          watermarkTiming === timing.id
+                            ? "border-pink-500 bg-pink-500/20 text-white"
+                            : "border-white/10 bg-white/5 text-gray-400"
+                        }`}
+                      >
+                        {timing.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

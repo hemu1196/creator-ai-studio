@@ -1,0 +1,127 @@
+import datetime
+import uuid
+from sqlalchemy import Column, String, Integer, Float, DateTime, Text, Boolean, ForeignKey
+from sqlalchemy.orm import relationship
+from app.database import Base
+
+def generate_uuid():
+    return str(uuid.uuid4())
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    title = Column(String(255), nullable=False)
+    source_filename = Column(String(255), nullable=False)
+    source_path = Column(String(1024), nullable=False)
+    duration = Column(Float, default=0.0)
+    width = Column(Integer, default=0)
+    height = Column(Integer, default=0)
+    fps = Column(Float, default=0.0)
+    status = Column(String(50), default="uploaded")  # uploaded, processing, completed, failed
+    progress = Column(Integer, default=0)
+    current_stage = Column(String(100), default="Ready")
+    error_message = Column(Text, nullable=True)
+    template_name = Column(String(100), default="Podcast Shorts")
+    target_shorts_count = Column(Integer, default=5)
+    min_duration = Column(Float, default=75.0)
+    max_duration = Column(Float, default=90.0)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+    clips = relationship("Clip", back_populates="project", cascade="all, delete-orphan")
+    transcript = relationship("Transcript", back_populates="project", uselist=False, cascade="all, delete-orphan")
+
+class Transcript(Base):
+    __tablename__ = "transcripts"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    project_id = Column(String(36), ForeignKey("projects.id"), nullable=False, unique=True)
+    language = Column(String(20), default="en")
+    full_text = Column(Text, nullable=False, default="")
+    segments_json = Column(Text, nullable=False, default="[]")  # List of {id, start, end, text, words: [{word, start, end}]}
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    project = relationship("Project", back_populates="transcript")
+
+class Clip(Base):
+    __tablename__ = "clips"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    project_id = Column(String(36), ForeignKey("projects.id"), nullable=False)
+    title = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    hook = Column(String(255), nullable=True)
+    start_time = Column(Float, nullable=False)
+    end_time = Column(Float, nullable=False)
+    duration = Column(Float, nullable=False)
+    score = Column(Float, default=85.0)  # 0 - 100 quality score
+    reasoning = Column(Text, nullable=True)
+    status = Column(String(50), default="suggested")  # suggested, rendering, rendered, failed
+    
+    # Framing & Crop Settings
+    framing_style = Column(String(50), default="center")  # center, blur_background, face_track
+    crop_x = Column(Float, nullable=True)
+    crop_y = Column(Float, nullable=True)
+
+    # Caption Settings
+    caption_preset = Column(String(50), default="Modern Pop")  # Modern Pop, Minimal Clean, Neon Viral, Classic Subtitle, None
+    caption_style_json = Column(Text, nullable=True)
+    
+    # Watermark Settings
+    watermark_type = Column(String(50), default="none")  # none, text, logo, both
+    watermark_config_json = Column(Text, nullable=True)
+
+    # Output paths
+    thumbnail_path = Column(String(1024), nullable=True)
+    preview_video_path = Column(String(1024), nullable=True)
+    rendered_video_path = Column(String(1024), nullable=True)
+    render_resolution = Column(String(20), default="1080p")  # 1080p, 720p
+
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+    project = relationship("Project", back_populates="clips")
+
+class BrandKit(Base):
+    __tablename__ = "brand_kits"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    name = Column(String(255), nullable=False)
+    logo_path = Column(String(1024), nullable=True)
+    text_watermark = Column(String(255), nullable=True)
+    watermark_type = Column(String(50), default="both")  # none, logo, text, both
+    position = Column(String(50), default="top_right")  # 3x3 positions
+    pos_x = Column(Float, default=0.85)  # normalized 0-1
+    pos_y = Column(Float, default=0.05)
+    scale = Column(Float, default=0.18)  # relative to video width
+    opacity = Column(Float, default=0.85)
+    color = Column(String(50), default="#FFFFFF")
+    font = Column(String(100), default="Montserrat-Bold")
+    timing_mode = Column(String(50), default="entire")  # entire, intro, outro, custom
+    timing_start = Column(Float, default=0.0)
+    timing_end = Column(Float, default=0.0)
+    caption_preset = Column(String(50), default="Modern Pop")
+    brand_primary_color = Column(String(50), default="#FF0055")
+    brand_secondary_color = Column(String(50), default="#00F0FF")
+    is_default = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+class WatermarkAsset(Base):
+    __tablename__ = "watermark_assets"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    name = Column(String(255), nullable=False)
+    file_path = Column(String(1024), nullable=False)
+    file_type = Column(String(50), nullable=False)  # png, jpeg, svg
+    width = Column(Integer, default=0)
+    height = Column(Integer, default=0)
+    has_alpha = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+class ApplicationSetting(Base):
+    __tablename__ = "settings"
+
+    key = Column(String(100), primary_key=True)
+    value = Column(Text, nullable=False)
