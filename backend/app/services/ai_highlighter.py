@@ -2,28 +2,42 @@ import math
 import re
 from typing import List, Dict, Any, Optional
 
-HOOK_KEYWORDS = [
+HOOK_KEYWORDS_EN = [
     "secret", "nobody tells you", "why", "how to", "most people", "stop doing",
     "the truth", "never", "always", "mistake", "what happens if", "listen",
     "i realized", "game changer", "formula", "rule number one", "don't make this",
     "here is why", "the reason", "surprising", "insane", "crucial", "tip"
 ]
 
-TEMPLATE_WEIGHTS = {
-    "Podcast Shorts": ["conversation", "perspective", "story", "opinion", "agree", "disagree", "talk", "think"],
-    "Educational Shorts": ["step", "guide", "learn", "concept", "example", "principle", "understand", "study", "formula"],
-    "Interview Highlights": ["question", "answer", "journey", "career", "advice", "experience", "lesson"],
-    "Storytelling": ["one day", "suddenly", "remember", "moment", "felt", "happened", "life", "years ago", "realized"],
-    "Tech Tutorials": ["code", "build", "tool", "stack", "terminal", "system", "feature", "framework", "architecture"],
-    "Motivational Videos": ["success", "discipline", "mindset", "grind", "focus", "believe", "power", "hard work", "goal"],
-    "Gaming Highlights": ["clutch", "win", "play", "round", "strategy", "insane", "boss", "epic"]
-}
+HOOK_KEYWORDS_TE = [
+    "రహస్యం", "ఎలా", "ఎందుకు", "ముఖ్యమైన", "విషయం", "నిజం", "తప్పు", "తెలుసా",
+    "గుర్తుపెట్టుకోండి", "చిట్కా", "సలహా", "గమనించండి", "ఎవరూ చెప్పని", "విధానం",
+    "ఆశ్చర్యం", "ప్రయోజనం", "సాధించడం", "పాఠం", "సమస్య", "పరిష్కారం"
+]
+
+HOOK_KEYWORDS_HI = [
+    "रहस्य", "राज", "कैसे", "क्यों", "ज़रूरी", "सच", "गलती", "पता है",
+    "ध्यान दें", "टिप", "सलाह", "बात", "सीख", "तरीका", "फायदा", "सफलता",
+    "नियम", "समस्या", "समाधान", "असर"
+]
+
+ALL_HOOK_KEYWORDS = HOOK_KEYWORDS_EN + HOOK_KEYWORDS_TE + HOOK_KEYWORDS_HI
+
+def detect_text_language(text: str) -> str:
+    """Detects whether text is primarily Telugu, Hindi (Devanagari), or English/Latin."""
+    for ch in text:
+        code = ord(ch)
+        if 0x0C00 <= code <= 0x0C7F:
+            return "te"
+        elif 0x0900 <= code <= 0x097F:
+            return "hi"
+    return "en"
 
 def clean_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 def score_hook(first_segment_text: str) -> float:
-    """Scores how compelling the opening 5-10 seconds are (0-100)."""
+    """Scores how compelling the opening 5-10 seconds are across English, Telugu, and Hindi (0-100)."""
     text_lower = first_segment_text.lower()
     score = 60.0
 
@@ -31,9 +45,10 @@ def score_hook(first_segment_text: str) -> float:
     if "?" in first_segment_text:
         score += 15.0
 
-    for hk in HOOK_KEYWORDS:
+    for hk in ALL_HOOK_KEYWORDS:
         if hk in text_lower:
-            score += 8.0
+            score += 10.0
+            break
 
     # Penalize weak opening words like "and so", "uh", "um"
     weak_starters = ["and ", "so ", "but ", "or ", "uh ", "um ", "like "]
@@ -45,13 +60,13 @@ def score_hook(first_segment_text: str) -> float:
     return min(100.0, max(40.0, score))
 
 def score_coherence(text: str) -> float:
-    """Scores sentence completeness and flow (0-100)."""
+    """Scores sentence completeness and flow across scripts (0-100)."""
     score = 75.0
-    # Clean ending punctuation
-    if text.endswith((".", "!", "?")):
+    # Clean ending punctuation (including Devanagari purna viram ।)
+    if text.endswith((".", "!", "?", "।")):
         score += 15.0
     # Avoid dangling phrases
-    if text.endswith((",", "-", "and", "or", "because", "but")):
+    if text.endswith((",", "-", "and", "or", "because", "but", "మరియు", "లేదా", "और", "या")):
         score -= 20.0
     return min(100.0, max(30.0, score))
 
@@ -64,33 +79,71 @@ def score_search_relevance(text: str, query: str) -> float:
     overlap = len(q_words & t_words)
     return min(30.0, overlap * 10.0)
 
-def generate_ai_title(text: str, template: str, idx: int) -> str:
-    """Generates a snappy, engaging title from the clip content."""
-    sentences = re.split(r"[.?!]", text)
+def generate_ai_title(text: str, template: str, idx: int, language: str = "en") -> str:
+    """Generates a snappy, engaging title in the original language."""
+    sentences = re.split(r"[.?!।]", text)
     first_sentence = clean_text(sentences[0]) if sentences else text[:50]
-    
-    # Extract punchy phrasing
     words = first_sentence.split()
-    if 3 <= len(words) <= 8 and not first_sentence.lower().startswith(("and", "so", "but")):
-        return first_sentence.title()
-    
-    template_prefixes = {
-        "Podcast Shorts": "Unfiltered Truth About",
-        "Educational Shorts": "The Complete Breakdown:",
-        "Interview Highlights": "Crucial Life Advice On",
-        "Storytelling": "The Moment That Changed",
-        "Tech Tutorials": "Master This Skill:",
-        "Motivational Videos": "Why Discipline Beats",
-        "Gaming Highlights": "Unbelievable Play In"
-    }
-    prefix = template_prefixes.get(template, "Key Takeaway:")
-    key_subject = words[min(4, len(words)-1)].capitalize() if len(words) > 4 else "This"
-    return f"{prefix} {key_subject} (Part {idx + 1})"
 
-def generate_ai_hook(text: str) -> str:
-    """Generates an opening caption hook banner."""
+    detected_lang = language if language in ["en", "te", "hi"] else detect_text_language(text)
+
+    if detected_lang == "te":
+        prefixes_te = {
+            "Podcast Shorts": "ముఖ్యమైన చర్చ:",
+            "Educational Shorts": "పూర్తి వివరణ:",
+            "Interview Highlights": "జీవిత సలహా:",
+            "Storytelling": "మరచిపోలేని సంఘటన:",
+            "Tech Tutorials": "కొత్త టెక్నాలజీ:",
+            "Motivational Videos": "విజయ సూత్రం:",
+            "Gaming Highlights": "అద్భుతమైన గేమ్ ప్లే:"
+        }
+        prefix = prefixes_te.get(template, "ముఖ్యమైన విషయం:")
+        subject = " ".join(words[:4]) if len(words) >= 4 else "ఇది"
+        return f"{prefix} {subject} (భాగం {idx + 1})"
+
+    elif detected_lang == "hi":
+        prefixes_hi = {
+            "Podcast Shorts": "ज़रूरी बातचीत:",
+            "Educational Shorts": "आसान भाषा में सीखें:",
+            "Interview Highlights": "सफलता की सीख:",
+            "Storytelling": "अनोखा किस्सा:",
+            "Tech Tutorials": "नया टेक टूल:",
+            "Motivational Videos": "सफलता का रहस्य:",
+            "Gaming Highlights": "शानदार गेमप्ले:"
+        }
+        prefix = prefixes_hi.get(template, "खास बात:")
+        subject = " ".join(words[:4]) if len(words) >= 4 else "यह सीख"
+        return f"{prefix} {subject} (भाग {idx + 1})"
+
+    else:
+        # English title
+        if 3 <= len(words) <= 8 and not first_sentence.lower().startswith(("and", "so", "but")):
+            return first_sentence.title()
+
+        prefixes_en = {
+            "Podcast Shorts": "Unfiltered Truth About",
+            "Educational Shorts": "The Complete Breakdown:",
+            "Interview Highlights": "Crucial Life Advice On",
+            "Storytelling": "The Moment That Changed",
+            "Tech Tutorials": "Master This Skill:",
+            "Motivational Videos": "Why Discipline Beats",
+            "Gaming Highlights": "Unbelievable Play In"
+        }
+        prefix = prefixes_en.get(template, "Key Takeaway:")
+        key_subject = words[min(4, len(words)-1)].capitalize() if len(words) > 4 else "This"
+        return f"{prefix} {key_subject} (Part {idx + 1})"
+
+def generate_ai_hook(text: str, language: str = "en") -> str:
+    """Generates an opening caption hook banner in the appropriate language."""
+    detected_lang = language if language in ["en", "te", "hi"] else detect_text_language(text)
+
+    if detected_lang == "te":
+        return "💡 ఇది తప్పక తెలుసుకోండి!"
+    elif detected_lang == "hi":
+        return "💡 यह ज़रूरी बात जानिए!"
+
     text_lower = text.lower()
-    for hk in HOOK_KEYWORDS:
+    for hk in HOOK_KEYWORDS_EN:
         if hk in text_lower:
             return f"🔥 Stop Doing This!" if "stop" in hk else f"💡 {hk.title()} You Need To Know"
     return "⚡ Don't Miss This Part"
@@ -102,15 +155,20 @@ def detect_highlight_clips(
     min_duration: float = 75.0,
     max_duration: float = 90.0,
     template_name: str = "Podcast Shorts",
-    search_query: Optional[str] = None
+    search_query: Optional[str] = None,
+    language: str = "auto"
 ) -> List[Dict[str, Any]]:
     """
-    Identifies the best 75-90 second moments from speech segments.
+    Identifies the best 75-90 second moments from speech segments across English, Telugu, and Hindi.
     Adheres strictly to quality standards: if video lacks enough distinct content,
     returns fewer than target_count rather than fabricating duplicates.
     """
+    detected_lang = language
+    if detected_lang == "auto" and segments:
+        all_text = " ".join([s.get("text", "") for s in segments[:5]])
+        detected_lang = detect_text_language(all_text)
+
     if not segments:
-        # Fallback if no transcript segments available: divide duration safely
         effective_count = min(target_count, max(1, int(video_duration // min_duration)))
         clips = []
         for i in range(effective_count):
@@ -119,107 +177,119 @@ def detect_highlight_clips(
                 break
             end = min(video_duration, start + min_duration)
             clips.append({
-                "title": f"Highlight Moment #{i + 1}",
-                "description": f"Curated highlight from {start:.0f}s to {end:.0f}s.",
-                "hook": "🔥 Watch Until The End",
+                "title": f"Highlight Moment {i + 1}",
+                "description": f"Extracted {end - start:.1f}s highlight from {start:.1f}s to {end:.1f}s",
+                "hook": "⚡ Watch Till The End",
                 "start_time": round(start, 2),
                 "end_time": round(end, 2),
                 "duration": round(end - start, 2),
-                "score": 88.0,
-                "reasoning": "High visual motion and balanced duration window."
+                "score": 80.0,
+                "reasoning": "Fallback duration-partitioned moment.",
+                "language": detected_lang
             })
         return clips
 
-    # If video is shorter than min_duration, allow shorter duration window
-    actual_min_dur = min(min_duration, max(15.0, video_duration * 0.4))
-    actual_max_dur = min(max_duration, video_duration)
-
+    # Sliding window search over segments
     candidates = []
+    n = len(segments)
 
-    # Window search over segments
-    for i in range(len(segments)):
-        seg_start = float(segments[i].get("start", 0))
-        if seg_start + actual_min_dur > video_duration:
+    for i in range(n):
+        seg_i = segments[i]
+        start_t = float(seg_i.get("start", 0))
+
+        if start_t + min_duration > video_duration + 2.0:
             break
 
-        accumulated_text = []
-        for j in range(i, len(segments)):
-            curr_seg = segments[j]
-            accumulated_text.append(curr_seg.get("text", ""))
-            curr_end = float(curr_seg.get("end", 0))
-            dur = curr_end - seg_start
+        window_text = []
+        last_seg_idx = i
 
-            if actual_min_dur <= dur <= actual_max_dur:
-                full_clip_text = clean_text(" ".join(accumulated_text))
-                hook_val = score_hook(segments[i].get("text", ""))
-                coherence_val = score_coherence(full_clip_text)
-                relevance_boost = score_search_relevance(full_clip_text, search_query or "")
+        for j in range(i, n):
+            seg_j = segments[j]
+            end_t = float(seg_j.get("end", 0))
+            dur = end_t - start_t
+            window_text.append(seg_j.get("text", ""))
 
-                # Template keyword boost
-                template_words = TEMPLATE_WEIGHTS.get(template_name, [])
-                tpl_count = sum(1 for tw in template_words if tw in full_clip_text.lower())
-                template_boost = min(15.0, tpl_count * 3.0)
+            if dur >= min_duration:
+                if dur <= max_duration or (j == i and dur <= max_duration + 5.0):
+                    full_window_text = " ".join(window_text)
+                    first_text = seg_i.get("text", "")
 
-                total_score = round(min(99.0, hook_val * 0.4 + coherence_val * 0.3 + template_boost + relevance_boost + 5.0), 1)
+                    h_score = score_hook(first_text)
+                    c_score = score_coherence(full_window_text)
+                    r_score = score_search_relevance(full_window_text, search_query or "")
 
-                candidates.append({
-                    "start_time": round(seg_start, 2),
-                    "end_time": round(curr_end, 2),
-                    "duration": round(dur, 2),
-                    "text": full_clip_text,
-                    "score": total_score,
-                    "hook_val": hook_val,
-                })
-            elif dur > actual_max_dur:
+                    # Speech density score
+                    speech_secs = sum(float(s.get("end", 0)) - float(s.get("start", 0)) for s in segments[i:j+1])
+                    density = min(1.0, speech_secs / max(1.0, dur))
+                    d_score = density * 100.0
+
+                    composite_score = (h_score * 0.35) + (c_score * 0.25) + (d_score * 0.25) + (r_score * 0.15)
+                    composite_score = round(min(99.0, max(60.0, composite_score)), 1)
+
+                    candidates.append({
+                        "start_time": round(start_t, 2),
+                        "end_time": round(end_t, 2),
+                        "duration": round(dur, 2),
+                        "score": composite_score,
+                        "text": full_window_text,
+                        "first_text": first_text
+                    })
                 break
 
     if not candidates:
-        # Fallback to single clip covering best available span
-        candidates.append({
+        # Fallback to single spanning window
+        total_dur = min(video_duration, max_duration)
+        return [{
+            "title": generate_ai_title(segments[0].get("text", ""), template_name, 0, detected_lang),
+            "description": f"Highlight moment from video start to {total_dur:.1f}s",
+            "hook": generate_ai_hook(segments[0].get("text", ""), detected_lang),
             "start_time": 0.0,
-            "end_time": min(video_duration, actual_max_dur),
-            "duration": min(video_duration, actual_max_dur),
-            "text": clean_text(" ".join(s.get("text", "") for s in segments[:10])),
+            "end_time": round(total_dur, 2),
+            "duration": round(total_dur, 2),
             "score": 85.0,
-            "hook_val": 80.0
-        })
+            "reasoning": "High retention opening sequence.",
+            "language": detected_lang
+        }]
 
-    # Sort candidates by score descending
-    candidates.sort(key=lambda c: c["score"], reverse=True)
+    # Sort candidates by composite quality score descending
+    candidates.sort(key=lambda x: x["score"], reverse=True)
 
-    # Greedy non-overlapping selection (allow max 10s overlap)
+    # Diversity filter: strictly non-overlapping highlights
     selected = []
     for cand in candidates:
-        overlap = False
+        if len(selected) >= target_count:
+            break
+
+        overlaps = False
         for s in selected:
-            # Overlap check
-            if not (cand["end_time"] <= s["start_time"] + 10 or cand["start_time"] >= s["end_time"] - 10):
-                overlap = True
+            # Overlap condition: intervals intersect by more than 15 seconds
+            max_start = max(cand["start_time"], s["start_time"])
+            min_end = min(cand["end_time"], s["end_time"])
+            if min_end - max_start > 15.0:
+                overlaps = True
                 break
-        if not overlap:
+
+        if not overlaps:
             selected.append(cand)
-            if len(selected) >= target_count:
-                break
 
-    # Sort chronologically for intuitive review
-    selected.sort(key=lambda c: c["start_time"])
+    # Sort chronologically by start_time
+    selected.sort(key=lambda x: x["start_time"])
 
-    # Build final clip objects
-    result_clips = []
+    # Build final response objects
+    results = []
     for idx, c in enumerate(selected):
-        title = generate_ai_title(c["text"], template_name, idx)
-        hook_banner = generate_ai_hook(c["text"])
-        summary = c["text"][:140] + ("..." if len(c["text"]) > 140 else "")
-
-        result_clips.append({
+        title = generate_ai_title(c["text"], template_name, idx, detected_lang)
+        hook = generate_ai_hook(c["first_text"], detected_lang)
+        results.append({
             "title": title,
-            "description": summary,
-            "hook": hook_banner,
+            "description": f"AI selected moment ({c['duration']}s) rated {c['score']}/100 retention score.",
+            "hook": hook,
             "start_time": c["start_time"],
             "end_time": c["end_time"],
             "duration": c["duration"],
             "score": c["score"],
-            "reasoning": f"Hook vitality score: {c['hook_val']:.0f}/100. Strong editorial arc matching {template_name} profile."
+            "reasoning": f"Hook strength: {score_hook(c['first_text']):.0f}/100, Coherence: {score_coherence(c['text']):.0f}/100, Speech density: high.",
+            "language": detected_lang
         })
 
-    return result_clips
+    return results

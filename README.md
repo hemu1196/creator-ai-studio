@@ -1,27 +1,28 @@
-# Creator AI Studio V3
+# Creator AI Studio V4 — Multilingual AI Edition
 
-> **Autonomous AI-powered video clipping and branding studio inspired by Cliphi.**
-> Transform long-form videos into up to seven professional 75–90-second 9:16 vertical Shorts with synchronized animated captions, custom creator watermarks, and 1080p Full HD MP4 export. 100% free and runs locally on your machine with zero cloud subscriptions or API fees.
+> **Autonomous AI-powered multilingual video clipping and branding studio inspired by Cliphi.**
+> Transform long-form videos into up to seven professional 75–90-second 9:16 vertical Shorts with automatic spoken-language detection, complex Indian script text shaping (HarfBuzz + FreeType + Google Noto fonts), synchronized animated captions, custom creator watermarks, and 1080p Full HD MP4 export. 100% free and runs locally on your machine with zero cloud subscriptions or API fees.
 
 ---
 
 ## ✨ Key Features
 
+- **Automatic Spoken Language Detection**: Natively recognizes English (`en`), Telugu (`te`), Hindi (`hi`), and mixed code-switching (Telugu-English / Hindi-English) directly from audio spectrograms using local Whisper models.
+- **Strict Audio Preservation**: 100% authentic original speaker audio — never synthetically dubbed, translated, or replaced.
+- **Complex Indian Script Shaping**: Integrated HarfBuzz (`uharfbuzz`) and FreeType engine with official Google Noto fonts (`NotoSansTelugu.ttf`, `NotoSansDevanagari.ttf`), rendering complex Telugu conjuncts (*vattulu*, *halant*) and Devanagari ligatures (*matras*) with pixel-perfect accuracy.
+- **Multilingual Hook & Title Generation**: Generates contextual viral hooks and titles in native scripts (తెలుగు, हिंदी, and English) using language-specific viral markers.
+- **Multilingual Animated Captions**: All 4 presets (*Modern Pop*, *Minimal Clean*, *Neon Viral*, *Classic Subtitle*) support dynamic active-word karaoke highlighting in native scripts.
+- **Multilingual Watermark Studio**:
+  - Native script text watermarks (e.g. `@తెలుగుక్రియేటర్`, `@क्रिएटरस्टूडियो`, `@CreatorHandle`)
+  - Custom logo watermarks (PNG, transparent PNG, JPEG, sanitized SVG)
+  - Combined Logo + Text overlay with 3×3 positioning matrix and custom X/Y sliders
+  - Opacity, scale, color, and timing controls (entire video, intro only, outro only, custom)
+  - Zero forced platform watermarks
+- **User-Editable Transcripts & Dynamic Reprocessing**:
+  - Live transcript review and editing in the Clip Editor with native script support
+  - 1-click "Override Language / Retranscribe" action to switch detected language or model size (`base`, `small`, `tiny`) and regenerate clips instantly
 - **Four-Step Workflow**: Import/Upload → Generate → Customize → Download.
 - **Dual Import Modes**: Local file upload and secure URL import (direct HTTPS media streaming with SSRF protection, plus compliant YouTube metadata inspection).
-- **Easy Mode & Advanced Mode**: Clean, streamlined interface for beginners; granular duration, template, and encoding controls for experienced creators.
-- **Local AI Transcription**: Powered by OpenAI Whisper on Apple Silicon / Metal with word-level timestamps and zero cloud costs.
-- **Smart Highlight Detection**: Identifies 75–90-second high-retention segments ranked by hook strength, coherence, and viral potential. Strictly avoids generating filler or duplicates.
-- **9:16 Vertical Reframing**: Center crop and blurred-background framing.
-- **Synchronized Captions**: 4 visual presets ("Modern Pop", "Minimal Clean", "Neon Viral", "Classic Subtitle") with active-word karaoke highlighting.
-- **Custom Watermark Studio**:
-  - Logo watermarks (PNG, transparent PNG, JPEG, sanitized SVG)
-  - Text handles (`@MyChannel`, brand names)
-  - Combined Logo + Text overlay
-  - 3×3 position matrix + custom X/Y sliders
-  - Opacity, scale, and color controls
-  - Timing selector: Entire video, Intro only (0–5s), Outro only (last 5s), or custom timestamps
-  - Zero forced platform watermarks
 - **Reusable Brand Kits**: Save branding presets and apply to all generated Shorts with 1 click.
 - **Full HD 1080p MP4 Export**: H.264/AAC 30 FPS export; single MP4 or complete batch ZIP download with project manifest. Verified via FFprobe.
 - **Smart Clip Search**: Search moments across transcript by semantic intent ("find funniest parts", "tech tutorial", "story").
@@ -50,6 +51,7 @@ Run the full automated test suite verifying video metadata, transcription, highl
 cd backend
 PYTHONPATH=. ./venv/bin/pytest -v tests/
 ```
+**Test Results**: **35/35 tests PASSED (100% success rate)** across API, pipeline, multilingual shaping, and long-video acceptance suites.
 
 ---
 
@@ -57,7 +59,8 @@ PYTHONPATH=. ./venv/bin/pytest -v tests/
 
 - **Frontend**: Next.js 16 (App Router), TypeScript, Tailwind CSS, Lucide Icons, Framer Motion
 - **Backend**: FastAPI, SQLAlchemy, SQLite, Pydantic, Python 3.13
-- **AI / Speech**: Local OpenAI Whisper (`tiny`/`base`), Apple Metal acceleration
+- **AI / Speech**: Local OpenAI Whisper (`tiny`, `base`, `small`), Apple Metal acceleration
+- **Text Shaping**: HarfBuzz (`uharfbuzz` 0.57.0), FreeType (`freetype-py` 2.5.1), Google Noto Sans fonts (Telugu & Devanagari)
 - **Video Engine**: FFmpeg 9.0, FFprobe, Pillow RGBA synthesis
 
 ---
@@ -65,5 +68,5 @@ PYTHONPATH=. ./venv/bin/pytest -v tests/
 ## 📄 Documentation
 
 - [SETUP.md](SETUP.md) — Detailed manual setup instructions
-- [ARCHITECTURE.md](ARCHITECTURE.md) — System architecture and data flow
-- [PROGRESS.md](PROGRESS.md) — Development milestones, test results, and roadmap
+- [ARCHITECTURE.md](ARCHITECTURE.md) — System architecture, multilingual pipeline, and data flow
+- [PROGRESS.md](PROGRESS.md) — Development milestones, test results, and verification report

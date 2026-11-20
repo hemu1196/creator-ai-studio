@@ -78,6 +78,17 @@ export default function ProcessingPage() {
         {project?.title || "Analyzing your long-form video..."}
       </p>
 
+      {project && (
+        <div className="mt-3 flex items-center justify-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-medium text-indigo-300">
+            Language: {project.detected_language ? `${project.detected_language.toUpperCase()} (Detected)` : project.language === "auto" ? "Auto Detecting..." : project.language.toUpperCase()}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-purple-500/30 bg-purple-500/10 px-2.5 py-1 text-[11px] font-medium text-purple-300">
+            Model: Whisper {project.transcription_model || "base"}
+          </span>
+        </div>
+      )}
+
       {/* Progress Bar */}
       <div className="mt-8 w-full max-w-md">
         <div className="flex items-center justify-between text-xs text-gray-400 mb-2">

@@ -1,8 +1,8 @@
-# Creator AI Studio V3 — Deployment & Production Guide
+# Creator AI Studio V4 — Deployment & Production Guide
 
-This guide details the dual-tier deployment architecture for **Creator AI Studio V3**:
+This guide details the dual-tier deployment architecture for **Creator AI Studio V4 (Multilingual AI Edition)**:
 1. **Public Showcase Tier**: Next.js frontend deployed on Vercel for public showcase, portfolio demonstrations, and UI exploration.
-2. **Private Full-Stack Tier**: Secure, zero-cost access for 2 users (you and a collaborator) connecting to your local Apple Silicon Mac running Whisper and FFmpeg.
+2. **Private Full-Stack Tier**: Secure, zero-cost access for 2 users (you and a collaborator) connecting to your local Apple Silicon Mac running Whisper, HarfBuzz complex Indic text shaping, and FFmpeg.
 
 ---
 

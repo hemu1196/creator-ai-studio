@@ -26,6 +26,10 @@ class Project(Base):
     target_shorts_count = Column(Integer, default=5)
     min_duration = Column(Float, default=75.0)
     max_duration = Column(Float, default=90.0)
+    language = Column(String(20), default="auto")  # auto, en, te, hi
+    detected_language = Column(String(20), default="en")  # en, te, hi
+    caption_language = Column(String(20), default="same")  # same as original
+    transcription_model = Column(String(50), default="base")  # tiny, base, small
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
@@ -40,6 +44,8 @@ class Transcript(Base):
     language = Column(String(20), default="en")
     full_text = Column(Text, nullable=False, default="")
     segments_json = Column(Text, nullable=False, default="[]")  # List of {id, start, end, text, words: [{word, start, end}]}
+    is_edited = Column(Boolean, default=False)
+    original_text = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     project = relationship("Project", back_populates="transcript")
@@ -58,6 +64,7 @@ class Clip(Base):
     score = Column(Float, default=85.0)  # 0 - 100 quality score
     reasoning = Column(Text, nullable=True)
     status = Column(String(50), default="suggested")  # suggested, rendering, rendered, failed
+    language = Column(String(20), default="en")
     
     # Framing & Crop Settings
     framing_style = Column(String(50), default="center")  # center, blur_background, face_track

@@ -26,6 +26,9 @@ export default function Home() {
     formData.append("target_shorts_count", "5");
     formData.append("min_duration", "75.0");
     formData.append("max_duration", "90.0");
+    formData.append("language", "auto");
+    formData.append("caption_language", "same");
+    formData.append("transcription_model", "base");
 
     try {
       const res = await safeFetch("/api/upload", {

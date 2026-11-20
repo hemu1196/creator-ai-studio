@@ -8,6 +8,9 @@ class ProjectCreate(BaseModel):
     target_shorts_count: Optional[int] = 5
     min_duration: Optional[float] = 75.0
     max_duration: Optional[float] = 90.0
+    language: Optional[str] = "auto"
+    caption_language: Optional[str] = "same"
+    transcription_model: Optional[str] = "base"
 
 class UrlInspectRequest(BaseModel):
     url: str
@@ -19,6 +22,9 @@ class UrlImportRequest(BaseModel):
     target_shorts_count: Optional[int] = 5
     min_duration: Optional[float] = 75.0
     max_duration: Optional[float] = 90.0
+    language: Optional[str] = "auto"
+    caption_language: Optional[str] = "same"
+    transcription_model: Optional[str] = "base"
 
 class WatermarkConfig(BaseModel):
     type: str = "none"  # none, text, logo, both
@@ -71,6 +77,7 @@ class ClipResponse(BaseModel):
     score: float
     reasoning: Optional[str] = None
     status: str
+    language: Optional[str] = "en"
     framing_style: str
     caption_preset: str
     watermark_type: str
@@ -90,6 +97,7 @@ class TranscriptResponse(BaseModel):
     project_id: str
     language: str
     full_text: str
+    is_edited: Optional[bool] = False
     segments: List[Dict[str, Any]]
 
 class ProjectResponse(BaseModel):
@@ -108,12 +116,24 @@ class ProjectResponse(BaseModel):
     target_shorts_count: int
     min_duration: float
     max_duration: float
+    language: Optional[str] = "auto"
+    detected_language: Optional[str] = "en"
+    caption_language: Optional[str] = "same"
+    transcription_model: Optional[str] = "base"
     clips: List[ClipResponse] = []
     created_at: datetime
     updated_at: datetime
 
     class Config:
         from_attributes = True
+
+class RetranscribeRequest(BaseModel):
+    language: str = "auto"
+    model_size: str = "base"
+
+class TranscriptUpdateRequest(BaseModel):
+    full_text: Optional[str] = None
+    segments: Optional[List[Dict[str, Any]]] = None
 
 class BrandKitCreate(BaseModel):
     name: str

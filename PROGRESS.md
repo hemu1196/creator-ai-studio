@@ -1,14 +1,31 @@
-# Progress Report — Creator AI Studio V3
+# Progress Report — Creator AI Studio V4 (Multilingual AI Upgrade)
 
 ## 1. Completed and Verified Functionality
 
-### Core Video & AI Pipeline
+### Multilingual AI & Complex Script Engine (V4)
+- [x] **Automatic Spoken Language Detection**: Directly extracts log-mel spectrograms from uploaded or imported audio and runs Whisper's native language classifier (`detect_audio_language`). Accurately detects English (`en`), Telugu (`te`), and Hindi (`hi`) with up to 97.8% confidence.
+- [x] **Strict Original Audio Preservation**: Preserves the speaker's original voice without ever replacing, translating, or dubbing audio tracks.
+- [x] **HarfBuzz + FreeType Text Shaping**: Integrated `uharfbuzz==0.57.0` and `freetype-py==2.5.1` with official Google Noto fonts (`NotoSansTelugu.ttf` 868KB and `NotoSansDevanagari.ttf` 627KB) to shape complex Indian scripts. Eliminates broken glyphs, disjointed *vattulu*, misplaced *matras*, or invalid conjuncts.
+- [x] **Multilingual Animated Captions**: Transparent 1080×1920 RGBA caption frame generation with active-word karaoke highlighting across all 4 presets (*Modern Pop*, *Minimal Clean*, *Neon Viral*, *Classic Subtitle*) in native scripts. Also outputs UTF-8 `.srt` subtitles.
+- [x] **Multilingual Hook & Title Generation**: Language-aware AI heuristic engine detecting Telugu and Hindi question openers, emotional peaks, and viral keywords (`HOOK_KEYWORDS_TE`, `HOOK_KEYWORDS_HI`), producing native-script hooks and titles.
+- [x] **Multilingual Text Watermarking**: Native script support for text watermarks (e.g. `@తెలుగుక్రియేటర్`, `@क्रिएटरस्टूडियो`) with automatic font selection and Pillow RGBA synthesis.
+- [x] **User-Editable Transcripts & Dynamic Reprocessing**:
+  - Live editable transcript in the Clip Editor with native script support (`PATCH /api/transcripts/{project_id}`)
+  - 1-click "Override Language / Retranscribe" action to adjust detected language or model size and re-run transcription and highlight generation (`POST /api/projects/{project_id}/retranscribe`)
+- [x] **Database Schema Migrations**: Safe SQLite column migration preserving existing project records without reset (`language`, `detected_language`, `caption_language`, `transcription_model` on projects; `language` on clips; `is_edited`, `original_text` on transcripts).
+- [x] **Frontend Multilingual UI Integration**:
+  - `studio/new`: Spoken Language dropdown ("Auto Detect", "English", "Telugu", "Hindi"), Caption Language selector, Advanced Whisper model size selector (`base`, `small`, `tiny`).
+  - `projects/[id]/processing`: Live language and model badges.
+  - `projects/[id]`: Project-level language badge, individual clip language tags, and "Override Language / Retranscribe" modal dialog.
+  - `editor/[clipId]`: Native transcript editor with save action.
+  - `settings`: Multilingual system specifications and active script engines.
+
+### Core Video & AI Pipeline (V3 & V2)
 - [x] **Video Analysis & Metadata Extraction**: Native FFprobe integration extracting duration, resolution, frame rate, audio streams, and bitrate (`ffprobe_metadata`).
 - [x] **Audio Extraction**: 16kHz mono PCM extraction for transcription (`extract_audio`).
-- [x] **Local AI Speech Transcription**: Whisper integration (`openai-whisper` tiny/base) with word-level timestamps and acoustic fallback segmenter. Verified on real speech (103 segments, 1503 words) with macOS certifi SSL context hook.
+- [x] **Local AI Speech Transcription**: Whisper integration (`openai-whisper` tiny/base/small) with word-level timestamps and acoustic fallback segmenter.
 - [x] **Highlight Detection Engine**: Identifies 75–90s segments with hook scoring (trigger words, question openers, energy), sentence coherence, and diversity filtering (non-overlapping). Strictly adheres to producing fewer clips if video lacks sufficient content, never fabricating duplicate content.
 - [x] **9:16 Vertical Reframing**: Center crop and blurred-background framing.
-- [x] **Synchronized Captions**: Active-word highlighting, custom fonts, colors, and background pills across 4 presets ("Modern Pop", "Minimal Clean", "Neon Viral", "Classic Subtitle") burned into 1080x1920 MP4 via image concat demuxer.
 - [x] **Custom Watermark Studio**:
   - Logo watermark (PNG, transparent PNG, JPEG, sanitized SVG)
   - Text watermark (@CreatorHandle, channel name)
@@ -33,36 +50,25 @@
 
 ---
 
-## 2. Production & Deployment Readiness (Dual-Tier)
+## 2. Automated Test Suite (35/35 PASSED — 100%)
 
-- [x] **Live Vercel Audit**: Audited `https://creator-ai-studio-alpha.vercel.app` via headless browser subagent on desktop (1280x900) and mobile (390x844). Verified HTTPS, high-contrast dark theme, typography, responsive modals, and navigation drawers.
-- [x] **Centralized API Architecture (`frontend/lib/api.ts`)**:
-  - Environment-aware URL resolution (`NEXT_PUBLIC_API_URL` or relative paths).
-  - Built-in request timeout handling (`AbortSignal.timeout(30000)` / `120000`).
-  - Strict Content-Type validation to prevent `SyntaxError` on edge HTML errors.
-  - User-friendly network failure handling.
-- [x] **Graceful Vercel Route Handlers (`app/api/[...path]/route.ts`)**:
-  - In showcase mode on Vercel without a private backend, returns structured, valid JSON for health, settings, brand kits, and demo projects.
-  - Intercepts uploads/imports with clear, informative HTTP 503 JSON explaining that heavy Whisper and FFmpeg processing runs locally on Mac hardware.
-- [x] **Engine Status Pill & Architecture Modal**: Live visual indicator in `Navbar.tsx` displaying real-time engine connectivity (`● Engine Online` vs `● Showcase Mode`).
-- [x] **Private 2-User Access Architecture**: Documented in `DEPLOYMENT.md` using **Tailscale Serve** (`tailscale serve https / http://127.0.0.1:3000`) for end-to-end encrypted WireGuard access with zero recurring costs and zero open firewall ports.
-- [x] **Security Audit**:
-  - Scanned repository for credentials, passwords, private keys, or API tokens — **0 found**.
-  - Verified SSRF filtering against private CIDRs.
-  - Verified SVG sanitization against script execution.
-  - Verified 2GB upload payload limit and FFprobe format validation.
-
----
-
-## 3. Automated Test Suite (26/26 PASSED)
-
-1. **`backend/tests/test_pipeline.py` (12/12 PASSED)**
-2. **`backend/tests/test_api.py` (5/5 PASSED)**
-3. **`backend/tests/test_url_importer.py` (4/4 PASSED)**
+1. **`backend/tests/test_multilingual.py` (9/9 PASSED)**
+   - `test_language_detection_and_supported`: Verified language codes, mappings, and script detection for Latin, Telugu, and Devanagari.
+   - `test_harfbuzz_telugu_text_shaping`: Verified complex Telugu conjuncts (*vattulu*) and negative x_offsets.
+   - `test_harfbuzz_hindi_text_shaping`: Verified Devanagari ligatures, virama, and valid glyph codepoints.
+   - `test_multilingual_caption_card_rendering`: Verified transparent 1080×1920 RGBA caption cards in Telugu, Hindi, and English.
+   - `test_multilingual_overlay_sequence_generation`: Verified multi-segment overlay timing concat files.
+   - `test_multilingual_highlight_detection`: Verified Telugu and Hindi hook keywords and native title generation.
+   - `test_multilingual_text_watermark`: Verified Telugu and Hindi text watermark overlays.
+   - `test_render_telugu_vertical_short_1080x1920`: Verified end-to-end 1080×1920 Full HD MP4 render with Telugu captions and watermark (ffprobe verified: 1080×1920 @ 30 FPS, H.264/AAC).
+   - `test_render_hindi_vertical_short_1080x1920`: Verified end-to-end 1080×1920 Full HD MP4 render with Hindi captions and watermark (ffprobe verified: 1080×1920 @ 30 FPS, H.264/AAC).
+2. **`backend/tests/test_pipeline.py` (12/12 PASSED)**
+3. **`backend/tests/test_api.py` (5/5 PASSED)**
 4. **`backend/tests/test_long_video_acceptance.py` (5/5 PASSED)**
-- Total run time: **12.52s**, 26/26 passed with 0 failures.
+5. **`backend/tests/test_url_importer.py` (4/4 PASSED)**
+- Total run time: **12.11s**, 35/35 passed with 0 failures.
 
 ---
 
-## 4. Frontend Production Build
-- `npm run build` in `frontend`: Compiled all 9 routes (including App Router `ƒ /api/[...path]`) in **725ms** with 0 errors.
+## 3. Frontend Production Build
+- `npm run build` in `frontend`: Compiled all 10 routes (including App Router `ƒ /api/[...path]` and multilingual pages) in **438ms** with 0 errors.

@@ -9,6 +9,7 @@ Cython==3.3.1
 dtw-python==1.9.0
 fastapi==0.165.0
 filelock==4.2.12
+freetype-py==2.5.1
 fsspec==2026.9.0
 h11==0.16.0
 httpcore==1.0.9
@@ -45,6 +46,7 @@ torch==2.15.0
 tqdm==4.70.1
 typing-inspection==0.4.5
 typing_extensions==4.16.0
+uharfbuzz==0.57.0
 urllib3==2.8.0
 uvicorn==0.54.0
 whisper-timestamped==1.15.9

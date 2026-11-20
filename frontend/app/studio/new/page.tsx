@@ -36,6 +36,9 @@ export default function StudioNewPage() {
   const [maxDuration, setMaxDuration] = useState<number>(90);
   const [captionPreset, setCaptionPreset] = useState("Modern Pop");
   const [templateName, setTemplateName] = useState("Podcast Shorts");
+  const [language, setLanguage] = useState<string>("auto");
+  const [captionLanguage, setCaptionLanguage] = useState<string>("same");
+  const [transcriptionModel, setTranscriptionModel] = useState<string>("base");
 
   // Watermark quick settings
   const [watermarkType, setWatermarkType] = useState<"none" | "text" | "logo" | "both">("none");
@@ -115,6 +118,9 @@ export default function StudioNewPage() {
         formData.append("target_shorts_count", shortsCount.toString());
         formData.append("min_duration", minDuration.toString());
         formData.append("max_duration", maxDuration.toString());
+        formData.append("language", language);
+        formData.append("caption_language", captionLanguage);
+        formData.append("transcription_model", transcriptionModel);
 
         const res = await safeFetch("/api/upload", { method: "POST", body: formData }, 120000);
         if (!res.ok) {
@@ -135,6 +141,9 @@ export default function StudioNewPage() {
           target_shorts_count: shortsCount,
           min_duration: minDuration,
           max_duration: maxDuration,
+          language,
+          caption_language: captionLanguage,
+          transcription_model: transcriptionModel,
         }, false, 60000);
 
         if (!res.ok) {
@@ -494,6 +503,64 @@ export default function StudioNewPage() {
                 </select>
               </div>
             )}
+
+            {/* Language & Transcription Settings */}
+            <div className="border-t border-white/10 pt-4 space-y-3">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-semibold text-gray-300 flex items-center gap-1.5">
+                    <Globe className="h-3.5 w-3.5 text-indigo-400" />
+                    <span>Spoken Language</span>
+                  </label>
+                  <span className="text-[10px] text-indigo-300 bg-indigo-500/10 px-2 py-0.5 rounded-full border border-indigo-500/20">
+                    Multilingual V4
+                  </span>
+                </div>
+                <select
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                  className="w-full rounded-lg border border-white/10 bg-[#141724] px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="auto">Auto Detect (Recommended)</option>
+                  <option value="en">English (US / Global)</option>
+                  <option value="te">Telugu (తెలుగు)</option>
+                  <option value="hi">Hindi (हिंदी)</option>
+                </select>
+                <p className="mt-1 text-[10px] text-gray-400">
+                  Whisper detects language automatically and preserves original audio without dubbing.
+                </p>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-gray-300 block mb-1.5">
+                  Caption Language
+                </label>
+                <select
+                  value={captionLanguage}
+                  onChange={(e) => setCaptionLanguage(e.target.value)}
+                  className="w-full rounded-lg border border-white/10 bg-[#141724] px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="same">Same as original (Default)</option>
+                </select>
+              </div>
+
+              {mode === "advanced" && (
+                <div>
+                  <label className="text-xs font-semibold text-gray-300 block mb-1.5">
+                    Whisper AI Model Size
+                  </label>
+                  <select
+                    value={transcriptionModel}
+                    onChange={(e) => setTranscriptionModel(e.target.value)}
+                    className="w-full rounded-lg border border-white/10 bg-[#141724] px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                  >
+                    <option value="base">Base (Fast & Balanced, 74M params)</option>
+                    <option value="small">Small (Higher Accuracy, 244M params)</option>
+                    <option value="tiny">Tiny (Lightweight, 39M params)</option>
+                  </select>
+                </div>
+              )}
+            </div>
 
             {/* Caption Style */}
             <div className="border-t border-white/10 pt-4">

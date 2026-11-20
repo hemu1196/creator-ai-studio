@@ -169,6 +169,18 @@ export const api = {
     );
   },
 
+  patch: <T = any>(endpoint: string, body?: any, timeoutMs?: number) => {
+    return safeFetch<T>(
+      endpoint,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      timeoutMs
+    );
+  },
+
   delete: <T = any>(endpoint: string, timeoutMs?: number) =>
     safeFetch<T>(endpoint, { method: "DELETE" }, timeoutMs),
 };

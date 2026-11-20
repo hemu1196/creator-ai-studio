@@ -5,7 +5,8 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft, Sparkles, Download, Play, Pause, Save, Upload,
-  Palette, Sliders, Video, CheckCircle, RefreshCw, Layers, Shield
+  Palette, Sliders, Video, CheckCircle, RefreshCw, Layers, Shield,
+  Globe
 } from "lucide-react";
 import { api, safeFetch } from "@/lib/api";
 
@@ -46,6 +47,12 @@ export default function ClipEditorPage() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
 
+  // Multilingual Transcript state
+  const [transcriptText, setTranscriptText] = useState("");
+  const [isSavingTranscript, setIsSavingTranscript] = useState(false);
+  const [transcriptSavedMsg, setTranscriptSavedMsg] = useState<string | null>(null);
+  const [clipLanguage, setClipLanguage] = useState("en");
+
   const fetchClip = async () => {
     try {
       const res = await api.get(`/api/clips/${clipId}`);
@@ -59,6 +66,15 @@ export default function ClipEditorPage() {
       setFramingStyle(data.framing_style || "center");
       setCaptionPreset(data.caption_preset || "Modern Pop");
       setResolution(data.render_resolution || "1080p");
+      setClipLanguage(data.language || "en");
+
+      if (data.project_id) {
+        api.get(`/api/projects/${data.project_id}/transcript`).then((tRes) => {
+          if (tRes.ok && tRes.data) {
+            setTranscriptText(tRes.data.full_text || "");
+          }
+        }).catch(() => {});
+      }
 
       if (data.watermark_config) {
         const wm = data.watermark_config;
@@ -75,6 +91,25 @@ export default function ClipEditorPage() {
       console.error(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveTranscript = async () => {
+    if (!clip?.project_id) return;
+    setIsSavingTranscript(true);
+    setTranscriptSavedMsg(null);
+    try {
+      const res = await api.patch(`/api/transcripts/${clip.project_id}`, {
+        full_text: transcriptText,
+      });
+      if (res.ok) {
+        setTranscriptSavedMsg("Transcript updated! Next render will reflect your edits.");
+        setTimeout(() => setTranscriptSavedMsg(null), 4000);
+      }
+    } catch (err: any) {
+      console.error(err);
+    } finally {
+      setIsSavingTranscript(false);
     }
   };
 
@@ -509,6 +544,44 @@ export default function ClipEditorPage() {
                   {preset}
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Multilingual Transcript & Captions Editor */}
+          <div className="saas-card rounded-2xl p-5 space-y-3 border border-indigo-500/20">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <Globe className="h-4 w-4 text-indigo-400" />
+                <span>Transcript & Captions (Multilingual)</span>
+              </h2>
+              <span className="rounded-full bg-indigo-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-indigo-300 border border-indigo-500/20 uppercase">
+                {clipLanguage} Script
+              </span>
+            </div>
+            <p className="text-xs text-gray-400">
+              Review and edit spoken words in Telugu, Hindi, or English. HarfBuzz renders complex conjuncts and accents accurately.
+            </p>
+            <textarea
+              rows={4}
+              value={transcriptText}
+              onChange={(e) => setTranscriptText(e.target.value)}
+              placeholder="Spoken words / transcript text in native script..."
+              className="w-full rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500 font-sans leading-relaxed"
+            />
+            <div className="flex items-center justify-between pt-1">
+              {transcriptSavedMsg ? (
+                <span className="text-xs text-emerald-400 font-semibold">{transcriptSavedMsg}</span>
+              ) : (
+                <span className="text-[11px] text-gray-400">Supports Telugu (తెలుగు), Devanagari (हिंदी), and English</span>
+              )}
+              <button
+                type="button"
+                disabled={isSavingTranscript}
+                onClick={handleSaveTranscript}
+                className="btn-secondary text-xs py-1.5 px-3"
+              >
+                {isSavingTranscript ? "Saving..." : "Save Transcript Changes"}
+              </button>
             </div>
           </div>
 

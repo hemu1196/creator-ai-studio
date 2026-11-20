@@ -78,5 +78,6 @@ def test_api_settings():
     res = client.get("/api/settings")
     assert res.status_code == 200
     data = res.json()
-    assert data["platform"] == "Creator AI Studio V2"
+    assert "Creator AI Studio" in data["platform"]
     assert "Whisper" in data["transcription_engine"]
+    assert "complex_script_shaping" in data

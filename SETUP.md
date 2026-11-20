@@ -1,10 +1,11 @@
-# Setup Guide — Creator AI Studio V2
+# Setup Guide — Creator AI Studio V4 (Multilingual AI Edition)
 
 ## Prerequisites
-- macOS (Apple Silicon recommended)
-- Python 3.11+
+- macOS (Apple Silicon M-series recommended) or Linux
+- Python 3.11+ (Python 3.13 tested)
 - Node.js 18+ & npm
 - FFmpeg & FFprobe (install via `brew install ffmpeg`)
+- Complex script libraries: `brew install harfbuzz fribidi freetype libraqm`
 
 ## Quick Start (Automated)
 
@@ -30,7 +31,7 @@ cd /Users/hemachandra/creator/backend
 python3 -m venv venv
 source venv/bin/activate
 
-# Install dependencies
+# Install dependencies (including uharfbuzz, freetype-py, and openai-whisper)
 pip install -r requirements.txt
 
 # Start backend server
@@ -53,4 +54,4 @@ npm run dev
 cd /Users/hemachandra/creator/backend
 PYTHONPATH=. ./venv/bin/pytest -v tests/
 ```
-All pipeline and integration tests will execute and verify FFprobe metadata, vertical reframing, caption overlays, watermarking, and ZIP batch export.
+All 35 pipeline, multilingual shaping, API, and acceptance tests will execute and verify FFprobe metadata, vertical reframing, complex Telugu/Hindi text shaping, caption overlays, watermarking, and ZIP batch export.

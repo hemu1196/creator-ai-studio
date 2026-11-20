@@ -102,21 +102,44 @@ export default function SettingsPage() {
               <Globe className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white">Languages</h2>
-              <p className="text-xs text-gray-400">Primary and future planned language support</p>
+              <h2 className="text-sm font-bold text-white">Multilingual AI & Complex Script Shaping</h2>
+              <p className="text-xs text-gray-400">Native Indian & International language processing (V4)</p>
             </div>
           </div>
 
           <div className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-4">
             <span className="rounded-lg bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-300 border border-emerald-500/30">
+              Auto Language Detection (Active)
+            </span>
+            <span className="rounded-lg bg-indigo-500/20 px-3 py-1 text-xs font-semibold text-indigo-300 border border-indigo-500/30">
               English (Active)
             </span>
-            <span className="rounded-lg bg-white/5 px-3 py-1 text-xs font-semibold text-gray-300 border border-white/10">
-              Telugu (Telugu Whisper Model Ready)
+            <span className="rounded-lg bg-purple-500/20 px-3 py-1 text-xs font-semibold text-purple-300 border border-purple-500/30">
+              Telugu / తెలుగు (Active)
             </span>
-            <span className="rounded-lg bg-white/5 px-3 py-1 text-xs font-semibold text-gray-300 border border-white/10">
-              Hindi (Hindi Whisper Model Ready)
+            <span className="rounded-lg bg-pink-500/20 px-3 py-1 text-xs font-semibold text-pink-300 border border-pink-500/30">
+              Hindi / हिंदी (Active)
             </span>
+            <span className="rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-300 border border-amber-500/30">
+              Mixed Code-Switching (Active)
+            </span>
+          </div>
+
+          <div className="mt-4 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-gray-400">Complex Script Engine</span>
+              <span className="font-semibold text-white">
+                {settings?.complex_script_shaping || "HarfBuzz + FreeType + Google Noto (Telugu & Devanagari)"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-gray-400">Supported Whisper Models</span>
+              <span className="font-semibold text-white">tiny (39M), base (74M), small (244M)</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-gray-400">Audio Preservation</span>
+              <span className="font-semibold text-emerald-400">Strict 100% original speaker audio (Zero synthetic dubbing)</span>
+            </div>
           </div>
         </div>
 

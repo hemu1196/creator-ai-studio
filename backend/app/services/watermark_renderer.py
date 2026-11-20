@@ -36,16 +36,37 @@ def validate_image(image_path: str) -> Dict[str, Any]:
             "format": img.format.lower() if img.format else ext.replace(".", "")
         }
 
-def get_font(size: int = 24):
-    """Try to load system fonts on Mac, fallback to default."""
-    font_paths = [
+ASSETS_FONTS_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+
+def get_font(size: int = 24, text: str = ""):
+    """Try to load multilingual system or Noto fonts, fallback to default."""
+    has_telugu = any(0x0C00 <= ord(c) <= 0x0C7F for c in text)
+    has_devanagari = any(0x0900 <= ord(c) <= 0x097F for c in text)
+
+    font_candidates = []
+    if has_telugu:
+        font_candidates.extend([
+            str(ASSETS_FONTS_DIR / "NotoSansTelugu.ttf"),
+            "/System/Library/Fonts/Supplemental/Telugu Sangam MN.ttc",
+            "/System/Library/Fonts/KohinoorTelugu.ttc"
+        ])
+    elif has_devanagari:
+        font_candidates.extend([
+            str(ASSETS_FONTS_DIR / "NotoSansDevanagari.ttf"),
+            "/System/Library/Fonts/Supplemental/DevanagariMT.ttc",
+            "/System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc"
+        ])
+
+    font_candidates.extend([
+        str(ASSETS_FONTS_DIR / "NotoSansTelugu.ttf"),
         "/System/Library/Fonts/SFCompact.ttf",
         "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
         "/System/Library/Fonts/Supplemental/Arial.ttf",
         "/System/Library/Fonts/Helvetica.ttc",
         "/Library/Fonts/Arial.ttf"
-    ]
-    for fp in font_paths:
+    ])
+
+    for fp in font_candidates:
         if os.path.exists(fp):
             try:
                 return ImageFont.truetype(fp, size)
@@ -150,7 +171,7 @@ def create_watermark_asset_image(
 
     # Text setup
     font_size = max(18, int(target_logo_w * 0.22 if logo_img else video_w * 0.035))
-    font = get_font(font_size)
+    font = get_font(font_size, text)
     text_color = hex_to_rgba(color_hex, opacity)
 
     if wm_type == "logo" and logo_img:

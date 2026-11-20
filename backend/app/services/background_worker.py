@@ -58,13 +58,19 @@ def run_project_pipeline(project_id: str):
         project.current_stage = "Transcribing Speech with Local AI"
         db.commit()
 
-        transcription_res = transcribe_audio(audio_path, language="en", model_size="base")
+        req_lang = getattr(project, "language", "auto") or "auto"
+        model_size = getattr(project, "transcription_model", "base") or "base"
+
+        transcription_res = transcribe_audio(audio_path, language=req_lang, model_size=model_size)
+        detected_lang = transcription_res.get("language", "en")
+        project.detected_language = detected_lang
         
         # Save transcript to DB
         transcript = Transcript(
             project_id=project.id,
-            language=transcription_res.get("language", "en"),
+            language=detected_lang,
             full_text=transcription_res.get("full_text", ""),
+            original_text=transcription_res.get("full_text", ""),
             segments_json=json.dumps(transcription_res.get("segments", []))
         )
         db.add(transcript)
@@ -107,7 +113,8 @@ def run_project_pipeline(project_id: str):
             target_count=target_count,
             min_duration=min_dur,
             max_duration=max_dur,
-            template_name=project.template_name or "Podcast Shorts"
+            template_name=project.template_name or "Podcast Shorts",
+            language=detected_lang
         )
 
         # Stage E: Generate thumbnails and persist Clips
@@ -130,6 +137,7 @@ def run_project_pipeline(project_id: str):
                 score=c_data["score"],
                 reasoning=c_data["reasoning"],
                 status="suggested",
+                language=c_data.get("language", detected_lang),
                 framing_style="center",
                 caption_preset="Modern Pop",
                 watermark_type=watermark_type,

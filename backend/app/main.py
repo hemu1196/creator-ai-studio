@@ -3,11 +3,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import STORAGE_DIR
-from app.database import engine, Base
+from app.database import engine, Base, run_db_migrations
 from app.api import router
 
-# Create DB tables
+# Create DB tables & run safe column migrations
 Base.metadata.create_all(bind=engine)
+run_db_migrations()
 
 app = FastAPI(
     title="Creator AI Studio API",

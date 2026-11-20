@@ -18,7 +18,8 @@ from app.models import Project, Clip, Transcript, BrandKit, WatermarkAsset, Appl
 from app.schemas import (
     ProjectResponse, ClipResponse, ClipUpdate, BrandKitCreate,
     BrandKitResponse, BatchApplyBrandKit, TranscriptResponse,
-    UrlInspectRequest, UrlImportRequest
+    UrlInspectRequest, UrlImportRequest, RetranscribeRequest,
+    TranscriptUpdateRequest
 )
 from app.services.video_engine import ffprobe_metadata, batch_zip_export
 from app.services.watermark_renderer import validate_image
@@ -48,9 +49,12 @@ async def upload_video(
     target_shorts_count: Optional[int] = Form(5),
     min_duration: Optional[float] = Form(75.0),
     max_duration: Optional[float] = Form(90.0),
+    language: Optional[str] = Form("auto"),
+    caption_language: Optional[str] = Form("same"),
+    transcription_model: Optional[str] = Form("base"),
     db: Session = Depends(get_db)
 ):
-    """Uploads a video file and starts the AI clipping pipeline."""
+    """Uploads a video file and starts the multilingual AI clipping pipeline."""
     ext = Path(file.filename).suffix.lower()
     allowed_exts = [".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"]
     if ext not in allowed_exts:
@@ -90,7 +94,10 @@ async def upload_video(
         template_name=template_name or "Podcast Shorts",
         target_shorts_count=max(1, min(7, target_shorts_count or 5)),
         min_duration=min_duration or 75.0,
-        max_duration=max_duration or 90.0
+        max_duration=max_duration or 90.0,
+        language=language or "auto",
+        caption_language=caption_language or "same",
+        transcription_model=transcription_model or "base"
     )
     db.add(project)
     db.commit()
@@ -155,7 +162,10 @@ async def import_direct_url(payload: UrlImportRequest, db: Session = Depends(get
         template_name=payload.template_name or "Podcast Shorts",
         target_shorts_count=max(1, min(7, payload.target_shorts_count or 5)),
         min_duration=payload.min_duration or 75.0,
-        max_duration=payload.max_duration or 90.0
+        max_duration=payload.max_duration or 90.0,
+        language=payload.language or "auto",
+        caption_language=payload.caption_language or "same",
+        transcription_model=payload.transcription_model or "base"
     )
     db.add(project)
     db.commit()
@@ -261,8 +271,54 @@ def get_transcript(project_id: str, db: Session = Depends(get_db)):
         project_id=transcript.project_id,
         language=transcript.language,
         full_text=transcript.full_text,
+        is_edited=getattr(transcript, "is_edited", False),
         segments=json.loads(transcript.segments_json)
     )
+
+@router.post("/projects/{project_id}/retranscribe")
+def retranscribe_project(
+    project_id: str,
+    payload: RetranscribeRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Overrides the detected language or model size and re-runs transcription and highlight detection.
+    """
+    project = db.query(Project).filter(Project.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    project.language = payload.language
+    project.transcription_model = payload.model_size
+    project.status = "uploaded"
+    project.progress = 10
+    project.current_stage = f"Queued for Multilingual Reprocessing ({payload.language.upper()})"
+    db.commit()
+
+    dispatch_project_pipeline(project.id)
+    return {"message": f"Project queued for retranscription with language '{payload.language}' and model '{payload.model_size}'."}
+
+@router.patch("/transcripts/{project_id}")
+def update_transcript(
+    project_id: str,
+    payload: TranscriptUpdateRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Allows user-editable transcript corrections.
+    """
+    transcript = db.query(Transcript).filter(Transcript.project_id == project_id).first()
+    if not transcript:
+        raise HTTPException(status_code=404, detail="Transcript not found.")
+
+    if payload.full_text is not None:
+        transcript.full_text = payload.full_text
+    if payload.segments is not None:
+        transcript.segments_json = json.dumps(payload.segments)
+    
+    transcript.is_edited = True
+    db.commit()
+    return {"message": "Transcript updated successfully."}
 
 @router.get("/clips/{clip_id}", response_model=ClipResponse)
 def get_clip(clip_id: str, db: Session = Depends(get_db)):
@@ -492,11 +548,19 @@ def apply_brand_kit_to_project(
 
 @router.get("/settings")
 def get_system_settings(db: Session = Depends(get_db)):
-    """Returns local system settings and AI capabilities."""
+    """Returns local system settings and multilingual AI capabilities."""
     return {
-        "platform": "Creator AI Studio V2",
-        "transcription_engine": "Whisper Local (Apple Silicon / Metal)",
-        "supported_languages": ["en", "te", "hi"],
+        "platform": "Creator AI Studio V4",
+        "transcription_engine": "Whisper Multilingual Local (Apple Silicon / Metal)",
+        "models_available": ["tiny", "base", "small"],
+        "default_model": "base",
+        "supported_languages": [
+            {"code": "auto", "name": "Auto Detect"},
+            {"code": "en", "name": "English"},
+            {"code": "te", "name": "Telugu (తెలుగు)"},
+            {"code": "hi", "name": "Hindi (हिंदी)"}
+        ],
+        "complex_script_shaping": "HarfBuzz + FreeType + Google Noto (Telugu & Devanagari)",
         "video_codec": "H.264 (libx264)",
         "audio_codec": "AAC",
         "default_export_resolution": "1080x1920 (9:16)",
