@@ -1,7 +1,11 @@
-# Architecture Documentation — Creator AI Studio V2
+# Architecture Documentation — Creator AI Studio V3
 
 ## Overview
-Creator AI Studio is a local AI-powered video clipping and branding platform. It converts long-form landscape video into up to seven 75–90-second 9:16 vertical Shorts, complete with synchronized active-word captions, custom creator watermarks, brand kits, and 1080p Full HD MP4 export.
+Creator AI Studio is a local-first AI-powered video clipping and branding platform. It converts long-form landscape video into up to seven 75–90-second 9:16 vertical Shorts, complete with synchronized active-word captions, custom creator watermarks, brand kits, and 1080p Full HD MP4 export.
+
+It features a **Dual-Tier Deployment Architecture**:
+1. **Public Showcase Tier**: Next.js 16 frontend on Vercel (`https://creator-ai-studio-alpha.vercel.app`) offering portfolio demonstration, interactive presets, and UI exploration.
+2. **Private Full-Stack Tier**: Tailscale Serve / Cloudflare Tunnel routing traffic securely to the local Apple Silicon Mac running Whisper and FFmpeg with zero cloud costs.
 
 ```
 ┌────────────────────────────────────────────────────────┐

@@ -4,15 +4,17 @@ import { useEffect, useState } from "react";
 import {
   Settings, Cpu, HardDrive, Globe, Film, CheckCircle2, Shield
 } from "lucide-react";
+import { api } from "@/lib/api";
 
 export default function SettingsPage() {
   const [settings, setSettings] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/settings")
-      .then((res) => res.json())
-      .then((data) => setSettings(data))
+    api.get("/api/settings")
+      .then((res) => {
+        if (res.ok && res.data) setSettings(res.data);
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
   }, []);

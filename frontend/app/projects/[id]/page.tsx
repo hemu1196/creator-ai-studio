@@ -7,6 +7,7 @@ import {
   Sparkles, Download, Edit3, Play, Search, Video, CheckCircle,
   Archive, Palette, ArrowLeft, Layers, RefreshCw, Zap, Clock
 } from "lucide-react";
+import { api, safeFetch } from "@/lib/api";
 
 export default function ClipResultsPage() {
   const { id } = useParams() as { id: string };
@@ -22,10 +23,9 @@ export default function ClipResultsPage() {
 
   const fetchProject = async () => {
     try {
-      const res = await fetch(`/api/projects/${id}`);
-      if (!res.ok) throw new Error("Failed to load project.");
-      const data = await res.json();
-      setProject(data);
+      const res = await api.get(`/api/projects/${id}`);
+      if (!res.ok) throw new Error(res.error || "Failed to load project.");
+      setProject(res.data);
     } catch (err) {
       console.error(err);
     } finally {
@@ -35,21 +35,21 @@ export default function ClipResultsPage() {
 
   useEffect(() => {
     fetchProject();
-    fetch("/api/brand-kits")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setBrandKits(data);
-          const def = data.find((k) => k.is_default);
+    api.get("/api/brand-kits")
+      .then((res) => {
+        if (res.ok && Array.isArray(res.data)) {
+          setBrandKits(res.data);
+          const def = res.data.find((k: any) => k.is_default);
           if (def) setSelectedBrandKitId(def.id);
         }
       })
       .catch(console.error);
 
     const interval = setInterval(() => {
-      fetch(`/api/projects/${id}`)
-        .then((r) => r.json())
-        .then((d) => setProject(d))
+      api.get(`/api/projects/${id}`)
+        .then((res) => {
+          if (res.ok && res.data) setProject(res.data);
+        })
         .catch(() => {});
     }, 3000);
 
@@ -64,13 +64,12 @@ export default function ClipResultsPage() {
     try {
       const formData = new FormData();
       formData.append("query", searchQuery);
-      const res = await fetch(`/api/projects/${id}/search`, {
+      const res = await safeFetch(`/api/projects/${id}/search`, {
         method: "POST",
         body: formData,
       });
-      const data = await res.json();
-      if (data.highlights && data.highlights.length > 0) {
-        setBatchActionMsg(`Smart Search identified ${data.highlights.length} matching moments!`);
+      if (res.ok && res.data?.highlights && res.data.highlights.length > 0) {
+        setBatchActionMsg(`Smart Search identified ${res.data.highlights.length} matching moments!`);
       }
     } catch (err) {
       console.error(err);
@@ -82,15 +81,15 @@ export default function ClipResultsPage() {
   const handleApplyBrandKit = async () => {
     if (!selectedBrandKitId) return;
     try {
-      const res = await fetch(`/api/projects/${id}/apply-brand-kit`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brand_kit_id: selectedBrandKitId, apply_to_all_clips: true }),
+      const res = await api.post(`/api/projects/${id}/apply-brand-kit`, {
+        brand_kit_id: selectedBrandKitId,
+        apply_to_all_clips: true,
       });
-      const data = await res.json();
-      setBatchActionMsg(data.message);
-      fetchProject();
-      setTimeout(() => setBatchActionMsg(null), 4000);
+      if (res.ok) {
+        setBatchActionMsg(res.data?.message || "Brand Kit applied to all clips!");
+        fetchProject();
+        setTimeout(() => setBatchActionMsg(null), 4000);
+      }
     } catch (err) {
       console.error(err);
     }
@@ -98,11 +97,12 @@ export default function ClipResultsPage() {
 
   const handleRenderAll = async () => {
     try {
-      const res = await fetch(`/api/projects/${id}/render-all`, { method: "POST" });
-      const data = await res.json();
-      setBatchActionMsg(data.message);
-      fetchProject();
-      setTimeout(() => setBatchActionMsg(null), 4000);
+      const res = await api.post(`/api/projects/${id}/render-all`);
+      if (res.ok) {
+        setBatchActionMsg(res.data?.message || "Rendering batch initiated!");
+        fetchProject();
+        setTimeout(() => setBatchActionMsg(null), 4000);
+      }
     } catch (err) {
       console.error(err);
     }
@@ -110,7 +110,7 @@ export default function ClipResultsPage() {
 
   const handleRenderSingle = async (clipId: string) => {
     try {
-      await fetch(`/api/clips/${clipId}/render`, { method: "POST" });
+      await api.post(`/api/clips/${clipId}/render`);
       fetchProject();
     } catch (err) {
       console.error(err);

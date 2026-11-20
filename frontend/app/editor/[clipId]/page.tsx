@@ -7,6 +7,7 @@ import {
   ArrowLeft, Sparkles, Download, Play, Pause, Save, Upload,
   Palette, Sliders, Video, CheckCircle, RefreshCw, Layers, Shield
 } from "lucide-react";
+import { api, safeFetch } from "@/lib/api";
 
 export default function ClipEditorPage() {
   const { clipId } = useParams() as { clipId: string };
@@ -47,9 +48,9 @@ export default function ClipEditorPage() {
 
   const fetchClip = async () => {
     try {
-      const res = await fetch(`/api/clips/${clipId}`);
-      if (!res.ok) throw new Error("Clip not found.");
-      const data = await res.json();
+      const res = await api.get(`/api/clips/${clipId}`);
+      if (!res.ok) throw new Error(res.error || "Clip not found.");
+      const data = res.data;
       setClip(data);
 
       setTitle(data.title);
@@ -112,9 +113,9 @@ export default function ClipEditorPage() {
     fd.append("file", file);
 
     try {
-      const res = await fetch("/api/watermark/upload-logo", { method: "POST", body: fd });
-      if (!res.ok) throw new Error("Logo upload failed.");
-      const data = await res.json();
+      const res = await safeFetch("/api/watermark/upload-logo", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(res.error || "Logo upload failed.");
+      const data = res.data;
       setWatermarkLogoPath(data.logo_path);
       setWatermarkLogoPreview(data.preview_url);
       if (watermarkType === "none" || watermarkType === "text") {
@@ -151,12 +152,12 @@ export default function ClipEditorPage() {
     };
 
     try {
-      const res = await fetch(`/api/clips/${clipId}`, {
+      const res = await safeFetch(`/api/clips/${clipId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error("Failed to save changes.");
+      if (!res.ok) throw new Error(res.error || "Failed to save changes.");
       setSaveMessage("Saved!");
       setTimeout(() => setSaveMessage(null), 3000);
       fetchClip();
@@ -172,11 +173,11 @@ export default function ClipEditorPage() {
     setIsRendering(true);
 
     try {
-      await fetch(`/api/clips/${clipId}/render`, { method: "POST" });
+      await api.post(`/api/clips/${clipId}/render`);
       const checkInterval = setInterval(async () => {
-        const r = await fetch(`/api/clips/${clipId}`);
-        const d = await r.json();
-        if (d.status === "rendered") {
+        const res = await api.get(`/api/clips/${clipId}`);
+        const d = res.data;
+        if (d?.status === "rendered") {
           setIsRendering(false);
           clearInterval(checkInterval);
           fetchClip();
@@ -193,22 +194,18 @@ export default function ClipEditorPage() {
     if (!brandName) return;
 
     try {
-      await fetch("/api/brand-kits", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: brandName,
-          logo_path: watermarkLogoPath,
-          text_watermark: watermarkText,
-          watermark_type: watermarkType,
-          position: watermarkPosition,
-          scale: watermarkScale,
-          opacity: watermarkOpacity,
-          color: watermarkColor,
-          timing_mode: watermarkTiming,
-          caption_preset: captionPreset,
-          is_default: false,
-        }),
+      await api.post("/api/brand-kits", {
+        name: brandName,
+        logo_path: watermarkLogoPath,
+        text_watermark: watermarkText,
+        watermark_type: watermarkType,
+        position: watermarkPosition,
+        scale: watermarkScale,
+        opacity: watermarkOpacity,
+        color: watermarkColor,
+        timing_mode: watermarkTiming,
+        caption_preset: captionPreset,
+        is_default: false,
       });
       alert(`Brand Kit "${brandName}" saved successfully! Available in all projects.`);
     } catch (err) {

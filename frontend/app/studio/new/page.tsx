@@ -7,6 +7,7 @@ import {
   AlertCircle, Palette, ArrowRight, Shield, Layers, Link as LinkIcon,
   Globe, Info
 } from "lucide-react";
+import { api, safeFetch } from "@/lib/api";
 
 export default function StudioNewPage() {
   const router = useRouter();
@@ -50,21 +51,18 @@ export default function StudioNewPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/brand-kits")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setBrandKits(data);
-          const def = data.find((k) => k.is_default);
-          if (def) {
-            setSelectedBrandKitId(def.id);
-            setWatermarkType(def.watermark_type || "text");
-            setWatermarkText(def.text_watermark || "");
-            setWatermarkPosition(def.position || "top_right");
-          }
+    api.get("/api/brand-kits").then((res) => {
+      if (res.ok && Array.isArray(res.data)) {
+        setBrandKits(res.data);
+        const def = res.data.find((k: any) => k.is_default);
+        if (def) {
+          setSelectedBrandKitId(def.id);
+          setWatermarkType(def.watermark_type || "text");
+          setWatermarkText(def.text_watermark || def.watermark_text || "");
+          setWatermarkPosition(def.position || def.watermark_position || "top_right");
         }
-      })
-      .catch((err) => console.log("Brand kits error:", err));
+      }
+    });
   }, []);
 
   const handleFileSelect = (selectedFile: File) => {
@@ -89,16 +87,11 @@ export default function StudioNewPage() {
     setUrlInspectionResult(null);
 
     try {
-      const res = await fetch("/api/import/inspect-url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: remoteUrl }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "URL validation failed");
-      setUrlInspectionResult(data);
-      if (data.title && !title) {
-        setTitle(data.title);
+      const res = await api.post("/api/import/inspect-url", { url: remoteUrl });
+      if (!res.ok) throw new Error(res.error || "URL validation failed");
+      setUrlInspectionResult(res.data);
+      if (res.data?.title && !title) {
+        setTitle(res.data.title);
       }
     } catch (err: any) {
       setErrorMessage(err.message || "Failed to inspect URL.");
@@ -123,13 +116,11 @@ export default function StudioNewPage() {
         formData.append("min_duration", minDuration.toString());
         formData.append("max_duration", maxDuration.toString());
 
-        const res = await fetch("/api/upload", { method: "POST", body: formData });
+        const res = await safeFetch("/api/upload", { method: "POST", body: formData }, 120000);
         if (!res.ok) {
-          const errData = await res.json();
-          throw new Error(errData.detail || "Upload failed.");
+          throw new Error(res.error || "Upload failed.");
         }
-        const data = await res.json();
-        router.push(`/projects/${data.project_id}/processing`);
+        router.push(`/projects/${res.data.project_id}/processing`);
       } else {
         // Direct media URL import
         if (!remoteUrl) throw new Error("Please enter a video URL.");
@@ -137,24 +128,19 @@ export default function StudioNewPage() {
           throw new Error("YouTube videos must be downloaded from your YouTube Studio account and uploaded directly.");
         }
 
-        const res = await fetch("/api/import/direct-url", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            url: remoteUrl,
-            title: title || "Imported Stream",
-            template_name: templateName,
-            target_shorts_count: shortsCount,
-            min_duration: minDuration,
-            max_duration: maxDuration,
-          }),
-        });
+        const res = await api.post("/api/import/direct-url", {
+          url: remoteUrl,
+          title: title || "Imported Stream",
+          template_name: templateName,
+          target_shorts_count: shortsCount,
+          min_duration: minDuration,
+          max_duration: maxDuration,
+        }, false, 60000);
+
         if (!res.ok) {
-          const errData = await res.json();
-          throw new Error(errData.detail || "Remote stream import failed.");
+          throw new Error(res.error || "Remote stream import failed.");
         }
-        const data = await res.json();
-        router.push(`/projects/${data.project_id}/processing`);
+        router.push(`/projects/${res.data.project_id}/processing`);
       }
     } catch (err: any) {
       setErrorMessage(err.message || "An unexpected error occurred.");

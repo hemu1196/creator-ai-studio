@@ -6,6 +6,7 @@ import {
   Sparkles, CheckCircle2, Clock, AlertTriangle, RefreshCw,
   Film, Mic, Wand2, Video
 } from "lucide-react";
+import { api } from "@/lib/api";
 
 export default function ProcessingPage() {
   const { id } = useParams() as { id: string };
@@ -19,16 +20,16 @@ export default function ProcessingPage() {
 
     const fetchStatus = async () => {
       try {
-        const res = await fetch(`/api/projects/${id}`);
-        if (!res.ok) throw new Error("Could not fetch project status.");
-        const data = await res.json();
+        const res = await api.get(`/api/projects/${id}`);
+        if (!res.ok) throw new Error(res.error || "Could not fetch project status.");
+        const data = res.data;
         setProject(data);
 
-        if (data.status === "completed") {
+        if (data?.status === "completed") {
           setTimeout(() => {
             router.push(`/projects/${id}`);
           }, 800);
-        } else if (data.status === "failed") {
+        } else if (data?.status === "failed") {
           setError(data.error_message || "Video processing encountered an issue.");
         }
       } catch (err: any) {
@@ -45,7 +46,7 @@ export default function ProcessingPage() {
   const handleRetry = async () => {
     setError(null);
     try {
-      await fetch(`/api/projects/${id}/retry`, { method: "POST" });
+      await api.post(`/api/projects/${id}/retry`);
     } catch (err: any) {
       setError(err.message);
     }

@@ -30,6 +30,15 @@ from app.services.url_importer import (
 
 router = APIRouter(prefix="/api")
 
+@router.get("/health")
+def api_health():
+    return {
+        "status": "healthy",
+        "service": "creator-ai-studio",
+        "engine": "local_whisper_ffmpeg",
+        "storage": str(STORAGE_DIR)
+    }
+
 @router.post("/upload")
 async def upload_video(
     background_tasks: BackgroundTasks,

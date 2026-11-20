@@ -5,6 +5,7 @@ import {
   Palette, Plus, Trash2, CheckCircle2, Shield, Upload,
   Star, Sparkles, Layers, Sliders
 } from "lucide-react";
+import { api, safeFetch } from "@/lib/api";
 
 export default function BrandKitPage() {
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -32,9 +33,8 @@ export default function BrandKitPage() {
 
   const fetchKits = async () => {
     try {
-      const res = await fetch("/api/brand-kits");
-      const data = await res.json();
-      if (Array.isArray(data)) setBrandKits(data);
+      const res = await api.get("/api/brand-kits");
+      if (res.ok && Array.isArray(res.data)) setBrandKits(res.data);
     } catch (err) {
       console.error(err);
     } finally {
@@ -54,10 +54,11 @@ export default function BrandKitPage() {
     fd.append("file", file);
 
     try {
-      const res = await fetch("/api/watermark/upload-logo", { method: "POST", body: fd });
-      const data = await res.json();
-      setLogoPath(data.logo_path);
-      setLogoPreview(data.preview_url);
+      const res = await safeFetch("/api/watermark/upload-logo", { method: "POST", body: fd });
+      if (res.ok && res.data) {
+        setLogoPath(res.data.logo_path);
+        setLogoPreview(res.data.preview_url);
+      }
     } catch (err) {
       console.error(err);
     }
@@ -89,11 +90,7 @@ export default function BrandKitPage() {
     };
 
     try {
-      await fetch("/api/brand-kits", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      await api.post("/api/brand-kits", payload);
       setShowCreateModal(false);
       setName("");
       fetchKits();
@@ -105,7 +102,7 @@ export default function BrandKitPage() {
   const handleDeleteKit = async (id: string) => {
     if (!confirm("Delete this Brand Kit?")) return;
     try {
-      await fetch(`/api/brand-kits/${id}`, { method: "DELETE" });
+      await api.delete(`/api/brand-kits/${id}`);
       fetchKits();
     } catch (err) {
       console.error(err);

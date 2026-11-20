@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Sparkles, ArrowRight, Video, Wand2, Download,
-  Layers, CheckCircle2, Zap, Palette, Upload, Shield, Play
+  Layers, CheckCircle2, Zap, Palette, Upload, Shield, Play, AlertCircle
 } from "lucide-react";
+import { safeFetch } from "@/lib/api";
 
 export default function Home() {
   const router = useRouter();
@@ -27,18 +28,16 @@ export default function Home() {
     formData.append("max_duration", "90.0");
 
     try {
-      const res = await fetch("/api/upload", {
+      const res = await safeFetch("/api/upload", {
         method: "POST",
         body: formData,
-      });
+      }, 120000);
 
       if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.detail || "Upload failed");
+        throw new Error(res.error || "Upload failed");
       }
 
-      const data = await res.json();
-      router.push(`/projects/${data.project_id}/processing`);
+      router.push(`/projects/${res.data.project_id}/processing`);
     } catch (err: any) {
       setUploadError(err.message || "Failed to process video");
       setIsUploading(false);

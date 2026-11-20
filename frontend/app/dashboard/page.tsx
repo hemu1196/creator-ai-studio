@@ -6,6 +6,7 @@ import {
   FolderGit2, Plus, Clock, Video, Trash2, ArrowRight,
   Sparkles, CheckCircle2, AlertTriangle, Layers
 } from "lucide-react";
+import { api } from "@/lib/api";
 
 export default function DashboardPage() {
   const [projects, setProjects] = useState<any[]>([]);
@@ -13,9 +14,10 @@ export default function DashboardPage() {
 
   const fetchProjects = async () => {
     try {
-      const res = await fetch("/api/projects");
-      const data = await res.json();
-      if (Array.isArray(data)) setProjects(data);
+      const res = await api.get("/api/projects");
+      if (res.ok && Array.isArray(res.data)) {
+        setProjects(res.data);
+      }
     } catch (err) {
       console.error(err);
     } finally {
@@ -33,7 +35,7 @@ export default function DashboardPage() {
     if (!confirm("Are you sure you want to delete this project?")) return;
 
     try {
-      await fetch(`/api/projects/${id}`, { method: "DELETE" });
+      await api.delete(`/api/projects/${id}`);
       fetchProjects();
     } catch (err) {
       console.error(err);

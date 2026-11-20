@@ -36,8 +36,10 @@ Run both Backend and Frontend together:
 ```
 
 - **Web Application**: [http://localhost:3000](http://localhost:3000)
+- **Public Showcase (Vercel)**: [https://creator-ai-studio-alpha.vercel.app](https://creator-ai-studio-alpha.vercel.app)
 - **Backend API**: [http://127.0.0.1:8000](http://127.0.0.1:8000)
 - **API Documentation**: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+- **Deployment Guide**: [DEPLOYMENT.md](DEPLOYMENT.md)
 
 ---
 
