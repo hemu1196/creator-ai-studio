@@ -9,11 +9,22 @@ class ProjectCreate(BaseModel):
     min_duration: Optional[float] = 75.0
     max_duration: Optional[float] = 90.0
 
+class UrlInspectRequest(BaseModel):
+    url: str
+
+class UrlImportRequest(BaseModel):
+    url: str
+    title: Optional[str] = None
+    template_name: Optional[str] = "Podcast Shorts"
+    target_shorts_count: Optional[int] = 5
+    min_duration: Optional[float] = 75.0
+    max_duration: Optional[float] = 90.0
+
 class WatermarkConfig(BaseModel):
     type: str = "none"  # none, text, logo, both
     logo_path: Optional[str] = None
     text: Optional[str] = ""
-    position: str = "top_right"  # top_left, top_center, top_right, middle_left, center, middle_right, bottom_left, bottom_center, bottom_right
+    position: str = "top_right"  # 3x3 positions
     pos_x: Optional[float] = None
     pos_y: Optional[float] = None
     scale: float = 0.18
@@ -25,16 +36,16 @@ class WatermarkConfig(BaseModel):
     timing_end: float = 0.0
 
 class CaptionConfig(BaseModel):
-    preset: str = "Modern Pop"  # Modern Pop, Minimal Clean, Neon Viral, Classic Subtitle, None
+    preset: str = "Modern Pop"
     font_family: str = "Montserrat"
     font_size: int = 24
     primary_color: str = "&H00FFFFFF"
-    highlight_color: str = "&H002BF6FF"  # Yellow in ASS BGR
+    highlight_color: str = "&H002BF6FF"
     outline_color: str = "&H00000000"
     outline_width: int = 3
     shadow_offset: int = 2
-    alignment: int = 2  # Bottom Center in ASS
-    margin_v: int = 140  # Vertical margin in pixels for 1080x1920
+    alignment: int = 2
+    margin_v: int = 140
 
 class ClipUpdate(BaseModel):
     title: Optional[str] = None

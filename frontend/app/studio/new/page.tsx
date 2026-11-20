@@ -4,7 +4,8 @@ import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   Upload, Sparkles, Video, Settings2, Sliders, CheckCircle2,
-  AlertCircle, Palette, ArrowRight, Shield, Layers, HelpCircle
+  AlertCircle, Palette, ArrowRight, Shield, Layers, Link as LinkIcon,
+  Globe, Info
 } from "lucide-react";
 
 export default function StudioNewPage() {
@@ -14,10 +15,20 @@ export default function StudioNewPage() {
   // Mode: "easy" vs "advanced"
   const [mode, setMode] = useState<"easy" | "advanced">("easy");
 
-  // State
+  // Input Tab: "upload" vs "url"
+  const [inputTab, setInputTab] = useState<"upload" | "url">("upload");
+
+  // Upload State
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [videoDuration, setVideoDuration] = useState<number | null>(null);
+
+  // URL Import State
+  const [remoteUrl, setRemoteUrl] = useState("");
+  const [isInspectingUrl, setIsInspectingUrl] = useState(false);
+  const [urlInspectionResult, setUrlInspectionResult] = useState<any>(null);
+
+  // Project Settings
   const [title, setTitle] = useState("");
   const [shortsCount, setShortsCount] = useState<number>(5);
   const [minDuration, setMinDuration] = useState<number>(75);
@@ -34,9 +45,9 @@ export default function StudioNewPage() {
   const [brandKits, setBrandKits] = useState<any[]>([]);
   const [selectedBrandKitId, setSelectedBrandKitId] = useState<string>("");
 
-  // Upload status
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  // Submission status
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/brand-kits")
@@ -61,7 +72,7 @@ export default function StudioNewPage() {
     setTitle(selectedFile.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " "));
     const url = URL.createObjectURL(selectedFile);
     setPreviewUrl(url);
-    setUploadError(null);
+    setErrorMessage(null);
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -71,39 +82,83 @@ export default function StudioNewPage() {
     }
   };
 
-  const handleGenerate = async () => {
-    if (!file) {
-      setUploadError("Please select a video file first.");
-      return;
-    }
-
-    setIsUploading(true);
-    setUploadError(null);
-
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("title", title || file.name);
-    formData.append("template_name", templateName);
-    formData.append("target_shorts_count", shortsCount.toString());
-    formData.append("min_duration", minDuration.toString());
-    formData.append("max_duration", maxDuration.toString());
+  const handleInspectUrl = async () => {
+    if (!remoteUrl.trim()) return;
+    setIsInspectingUrl(true);
+    setErrorMessage(null);
+    setUrlInspectionResult(null);
 
     try {
-      const res = await fetch("/api/upload", {
+      const res = await fetch("/api/import/inspect-url", {
         method: "POST",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: remoteUrl }),
       });
-
-      if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.detail || "Failed to upload video.");
-      }
-
       const data = await res.json();
-      router.push(`/projects/${data.project_id}/processing`);
+      if (!res.ok) throw new Error(data.detail || "URL validation failed");
+      setUrlInspectionResult(data);
+      if (data.title && !title) {
+        setTitle(data.title);
+      }
     } catch (err: any) {
-      setUploadError(err.message || "An unexpected error occurred.");
-      setIsUploading(false);
+      setErrorMessage(err.message || "Failed to inspect URL.");
+    } finally {
+      setIsInspectingUrl(false);
+    }
+  };
+
+  const handleGenerate = async () => {
+    setIsSubmitting(true);
+    setErrorMessage(null);
+
+    try {
+      if (inputTab === "upload") {
+        if (!file) throw new Error("Please select a video file first.");
+
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("title", title || file.name);
+        formData.append("template_name", templateName);
+        formData.append("target_shorts_count", shortsCount.toString());
+        formData.append("min_duration", minDuration.toString());
+        formData.append("max_duration", maxDuration.toString());
+
+        const res = await fetch("/api/upload", { method: "POST", body: formData });
+        if (!res.ok) {
+          const errData = await res.json();
+          throw new Error(errData.detail || "Upload failed.");
+        }
+        const data = await res.json();
+        router.push(`/projects/${data.project_id}/processing`);
+      } else {
+        // Direct media URL import
+        if (!remoteUrl) throw new Error("Please enter a video URL.");
+        if (urlInspectionResult?.provider === "youtube") {
+          throw new Error("YouTube videos must be downloaded from your YouTube Studio account and uploaded directly.");
+        }
+
+        const res = await fetch("/api/import/direct-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: remoteUrl,
+            title: title || "Imported Stream",
+            template_name: templateName,
+            target_shorts_count: shortsCount,
+            min_duration: minDuration,
+            max_duration: maxDuration,
+          }),
+        });
+        if (!res.ok) {
+          const errData = await res.json();
+          throw new Error(errData.detail || "Remote stream import failed.");
+        }
+        const data = await res.json();
+        router.push(`/projects/${data.project_id}/processing`);
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || "An unexpected error occurred.");
+      setIsSubmitting(false);
     }
   };
 
@@ -155,83 +210,192 @@ export default function StudioNewPage() {
         </div>
       </div>
 
-      {uploadError && (
+      {errorMessage && (
         <div className="mt-6 flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs text-red-300">
           <AlertCircle className="h-5 w-5 shrink-0" />
-          <span>{uploadError}</span>
+          <span>{errorMessage}</span>
         </div>
       )}
 
       {/* Main Grid Area */}
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
-        {/* Left: Video Dropzone & Source Preview */}
+        {/* Left: Input Selection (Upload or URL) */}
         <div className="lg:col-span-7 space-y-6">
-          {!previewUrl ? (
-            <div
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
-              className="saas-card flex min-h-[340px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-500/30 p-8 text-center transition hover:border-indigo-400"
+          {/* Source Tabs */}
+          <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+            <button
+              type="button"
+              onClick={() => setInputTab("upload")}
+              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                inputTab === "upload"
+                  ? "bg-white/10 text-white"
+                  : "text-gray-400 hover:text-white"
+              }`}
             >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="video/mp4,video/quicktime,video/x-matroska,video/webm"
-                className="hidden"
-                onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
-              />
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-500/10 text-indigo-400 ring-1 ring-indigo-500/30 mb-4">
-                <Upload className="h-8 w-8" />
-              </div>
-              <h3 className="text-base font-bold text-white">Upload Long Video</h3>
-              <p className="mt-1 text-xs text-gray-400">
-                Drag and drop your long-form MP4, MOV, or MKV file here
-              </p>
-              <span className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md">
-                Browse Files
-              </span>
-              <span className="mt-3 text-[10px] text-gray-500">
-                Up to 2GB supported • 100% processed locally
-              </span>
-            </div>
-          ) : (
-            <div className="saas-card rounded-2xl p-4">
-              <div className="flex items-center justify-between pb-3">
-                <div className="flex items-center gap-2">
-                  <Video className="h-4 w-4 text-indigo-400" />
-                  <span className="text-xs font-semibold text-white truncate max-w-[280px]">
-                    {file?.name}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFile(null);
-                    setPreviewUrl(null);
-                  }}
-                  className="text-xs text-red-400 hover:text-red-300"
-                >
-                  Change File
-                </button>
-              </div>
+              <Upload className="h-3.5 w-3.5" />
+              <span>Upload Video File</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setInputTab("url")}
+              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                inputTab === "url"
+                  ? "bg-white/10 text-white"
+                  : "text-gray-400 hover:text-white"
+              }`}
+            >
+              <LinkIcon className="h-3.5 w-3.5" />
+              <span>Paste Video URL</span>
+            </button>
+          </div>
 
-              {/* Source Video Player */}
-              <div className="overflow-hidden rounded-xl border border-white/10 bg-black">
-                <video
-                  src={previewUrl}
-                  controls
-                  className="max-h-[340px] w-full"
-                  onLoadedMetadata={(e) => {
-                    const dur = e.currentTarget.duration;
-                    setVideoDuration(dur);
-                  }}
+          {inputTab === "upload" ? (
+            !previewUrl ? (
+              <div
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={handleDrop}
+                onClick={() => fileInputRef.current?.click()}
+                className="saas-card flex min-h-[320px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-500/30 p-8 text-center transition hover:border-indigo-400"
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="video/mp4,video/quicktime,video/x-matroska,video/webm"
+                  className="hidden"
+                  onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
                 />
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-500/10 text-indigo-400 ring-1 ring-indigo-500/30 mb-4">
+                  <Upload className="h-8 w-8" />
+                </div>
+                <h3 className="text-base font-bold text-white">Upload Long Video</h3>
+                <p className="mt-1 text-xs text-gray-400">
+                  Drag and drop your long-form MP4, MOV, or MKV file here
+                </p>
+                <span className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md">
+                  Browse Files
+                </span>
+                <span className="mt-3 text-[10px] text-gray-500">
+                  Up to 2GB supported • 100% processed locally
+                </span>
+              </div>
+            ) : (
+              <div className="saas-card rounded-2xl p-4">
+                <div className="flex items-center justify-between pb-3">
+                  <div className="flex items-center gap-2">
+                    <Video className="h-4 w-4 text-indigo-400" />
+                    <span className="text-xs font-semibold text-white truncate max-w-[280px]">
+                      {file?.name}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFile(null);
+                      setPreviewUrl(null);
+                    }}
+                    className="text-xs text-red-400 hover:text-red-300"
+                  >
+                    Change File
+                  </button>
+                </div>
+
+                <div className="overflow-hidden rounded-xl border border-white/10 bg-black">
+                  <video
+                    src={previewUrl}
+                    controls
+                    className="max-h-[320px] w-full"
+                    onLoadedMetadata={(e) => {
+                      const dur = e.currentTarget.duration;
+                      setVideoDuration(dur);
+                    }}
+                  />
+                </div>
+
+                {videoDuration && (
+                  <div className="mt-3 flex items-center justify-between text-xs text-gray-400">
+                    <span>Source Length: {Math.floor(videoDuration / 60)}m {Math.floor(videoDuration % 60)}s</span>
+                    <span>Estimated Highlights: {Math.min(shortsCount, Math.max(1, Math.floor(videoDuration / 75)))} clips</span>
+                  </div>
+                )}
+              </div>
+            )
+          ) : (
+            /* URL Import Section */
+            <div className="saas-card rounded-2xl p-6 space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-gray-300 block mb-1">
+                  Video URL (HTTPS Direct Media or YouTube Preview)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={remoteUrl}
+                    onChange={(e) => setRemoteUrl(e.target.value)}
+                    placeholder="https://storage.googleapis.com/.../podcast.mp4 or https://youtube.com/watch?v=..."
+                    className="flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={isInspectingUrl || !remoteUrl.trim()}
+                    onClick={handleInspectUrl}
+                    className="btn-secondary text-xs px-4"
+                  >
+                    {isInspectingUrl ? "Inspecting..." : "Verify URL"}
+                  </button>
+                </div>
               </div>
 
-              {videoDuration && (
-                <div className="mt-3 flex items-center justify-between text-xs text-gray-400">
-                  <span>Source Length: {Math.floor(videoDuration / 60)}m {Math.floor(videoDuration % 60)}s</span>
-                  <span>Estimated Highlights: {Math.min(shortsCount, Math.max(1, Math.floor(videoDuration / 75)))} clips</span>
+              {urlInspectionResult && (
+                <div className="rounded-xl border border-white/10 bg-black/40 p-4 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Globe className="h-4 w-4 text-indigo-400" />
+                    <span className="text-xs font-bold text-white capitalize">
+                      {urlInspectionResult.provider.replace("_", " ")}
+                    </span>
+                  </div>
+
+                  {urlInspectionResult.provider === "youtube" ? (
+                    <div className="space-y-3">
+                      <div className="flex gap-3">
+                        {urlInspectionResult.thumbnail_url && (
+                          <img
+                            src={urlInspectionResult.thumbnail_url}
+                            alt="Preview"
+                            className="h-16 w-24 object-cover rounded-lg border border-white/10"
+                          />
+                        )}
+                        <div>
+                          <h4 className="text-xs font-bold text-white">{urlInspectionResult.title}</h4>
+                          <p className="text-[11px] text-gray-400">{urlInspectionResult.author}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-[11px] text-amber-200">
+                        <Info className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                        <div>
+                          <p className="font-semibold">YouTube Download Policy Notice:</p>
+                          <p className="mt-0.5 text-gray-300 leading-relaxed">
+                            {urlInspectionResult.message}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInputTab("upload");
+                              setTitle(urlInspectionResult.title);
+                            }}
+                            className="mt-2 text-xs font-bold text-indigo-400 underline"
+                          >
+                            Switch to Upload Tab with this title →
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs text-emerald-400">
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>{urlInspectionResult.message}</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -323,7 +487,7 @@ export default function StudioNewPage() {
               </div>
             )}
 
-            {/* Creator Templates (Advanced Mode) */}
+            {/* Creator Templates */}
             {mode === "advanced" && (
               <div className="border-t border-white/10 pt-4">
                 <label className="block text-xs font-semibold text-gray-300 mb-2">
@@ -452,19 +616,19 @@ export default function StudioNewPage() {
             <div className="pt-2">
               <button
                 type="button"
-                disabled={!file || isUploading}
+                disabled={isSubmitting || (inputTab === "upload" && !file) || (inputTab === "url" && !urlInspectionResult?.can_import_directly)}
                 onClick={handleGenerate}
                 className="btn-primary w-full py-3 text-sm font-bold shadow-lg shadow-indigo-500/25 disabled:opacity-50"
               >
-                {isUploading ? (
+                {isSubmitting ? (
                   <>
                     <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                    <span>Uploading & Initializing...</span>
+                    <span>Processing Source...</span>
                   </>
                 ) : (
                   <>
                     <Sparkles className="h-4 w-4" />
-                    <span>Find Best Moments</span>
+                    <span>Generate AI Shorts</span>
                     <ArrowRight className="h-4 w-4" />
                   </>
                 )}

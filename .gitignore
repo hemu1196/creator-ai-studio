@@ -25,6 +25,10 @@ storage/temp/*
 !storage/temp/.gitkeep
 storage/test_output/*
 !storage/test_output/.gitkeep
+storage/test_acceptance_output/*
+storage/test_fixtures/*.mp4
+storage/test_fixtures/*.wav
+storage/test_fixtures/*.txt
 storage/*.db
 storage/*.db-journal
 

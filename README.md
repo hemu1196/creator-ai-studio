@@ -1,4 +1,4 @@
-# Creator AI Studio V2
+# Creator AI Studio V3
 
 > **Autonomous AI-powered video clipping and branding studio inspired by Cliphi.**
 > Transform long-form videos into up to seven professional 75–90-second 9:16 vertical Shorts with synchronized animated captions, custom creator watermarks, and 1080p Full HD MP4 export. 100% free and runs locally on your machine with zero cloud subscriptions or API fees.
@@ -7,7 +7,8 @@
 
 ## ✨ Key Features
 
-- **Four-Step Workflow**: Upload → Generate → Customize → Download.
+- **Four-Step Workflow**: Import/Upload → Generate → Customize → Download.
+- **Dual Import Modes**: Local file upload and secure URL import (direct HTTPS media streaming with SSRF protection, plus compliant YouTube metadata inspection).
 - **Easy Mode & Advanced Mode**: Clean, streamlined interface for beginners; granular duration, template, and encoding controls for experienced creators.
 - **Local AI Transcription**: Powered by OpenAI Whisper on Apple Silicon / Metal with word-level timestamps and zero cloud costs.
 - **Smart Highlight Detection**: Identifies 75–90-second high-retention segments ranked by hook strength, coherence, and viral potential. Strictly avoids generating filler or duplicates.
@@ -22,7 +23,7 @@
   - Timing selector: Entire video, Intro only (0–5s), Outro only (last 5s), or custom timestamps
   - Zero forced platform watermarks
 - **Reusable Brand Kits**: Save branding presets and apply to all generated Shorts with 1 click.
-- **Full HD 1080p MP4 Export**: H.264/AAC 30 FPS export; single MP4 or complete batch ZIP download with project manifest.
+- **Full HD 1080p MP4 Export**: H.264/AAC 30 FPS export; single MP4 or complete batch ZIP download with project manifest. Verified via FFprobe.
 - **Smart Clip Search**: Search moments across transcript by semantic intent ("find funniest parts", "tech tutorial", "story").
 
 ---

@@ -17,12 +17,16 @@ from app.database import get_db
 from app.models import Project, Clip, Transcript, BrandKit, WatermarkAsset, ApplicationSetting
 from app.schemas import (
     ProjectResponse, ClipResponse, ClipUpdate, BrandKitCreate,
-    BrandKitResponse, BatchApplyBrandKit, TranscriptResponse
+    BrandKitResponse, BatchApplyBrandKit, TranscriptResponse,
+    UrlInspectRequest, UrlImportRequest
 )
 from app.services.video_engine import ffprobe_metadata, batch_zip_export
 from app.services.watermark_renderer import validate_image
 from app.services.background_worker import dispatch_project_pipeline, dispatch_clip_render
 from app.services.ai_highlighter import detect_highlight_clips
+from app.services.url_importer import (
+    validate_remote_url, fetch_youtube_oembed, download_authorized_media_url
+)
 
 router = APIRouter(prefix="/api")
 
@@ -37,8 +41,7 @@ async def upload_video(
     max_duration: Optional[float] = Form(90.0),
     db: Session = Depends(get_db)
 ):
-    """Uploads a video and starts the AI clipping pipeline."""
-    # Validate extension
+    """Uploads a video file and starts the AI clipping pipeline."""
     ext = Path(file.filename).suffix.lower()
     allowed_exts = [".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"]
     if ext not in allowed_exts:
@@ -48,10 +51,9 @@ async def upload_video(
     save_filename = f"{project_id}{ext}"
     dest_path = VIDEOS_DIR / save_filename
 
-    # Stream write with size limit
     total_size = 0
     with open(dest_path, "wb") as f:
-        while chunk := await file.read(1024 * 1024):  # 1MB chunks
+        while chunk := await file.read(1024 * 1024):
             total_size += len(chunk)
             if total_size > MAX_UPLOAD_SIZE_BYTES:
                 dest_path.unlink(missing_ok=True)
@@ -59,7 +61,6 @@ async def upload_video(
             f.write(chunk)
 
     try:
-        # Initial probe validation
         meta = ffprobe_metadata(str(dest_path))
     except Exception as e:
         dest_path.unlink(missing_ok=True)
@@ -86,16 +87,78 @@ async def upload_video(
     db.commit()
     db.refresh(project)
 
-    # Dispatch to background processing worker
     dispatch_project_pipeline(project.id)
-
     return {"project_id": project.id, "message": "Video uploaded successfully and queued for processing."}
+
+@router.post("/import/inspect-url")
+async def inspect_url(payload: UrlInspectRequest):
+    """
+    Inspects a remote URL for compatibility and provider type.
+    Handles YouTube metadata via official oEmbed API and validates direct media links.
+    """
+    is_valid, err_msg, prov = validate_remote_url(payload.url)
+    if not is_valid:
+        raise HTTPException(status_code=400, detail=err_msg)
+
+    if prov.get("provider") == "youtube":
+        oembed = await fetch_youtube_oembed(payload.url)
+        return {
+            "provider": "youtube",
+            "title": oembed.get("title", "YouTube Video"),
+            "author": oembed.get("author_name", "Creator"),
+            "thumbnail_url": oembed.get("thumbnail_url"),
+            "can_import_directly": False,
+            "message": (
+                "YouTube streams cannot be directly ripped or scraped without content-owner credentials. "
+                "To process this video in Creator AI Studio, download the MP4 from your YouTube Studio "
+                "(Studio > Content > Options > Download) and upload it here, or paste an authorized direct media URL."
+            )
+        }
+
+    return {
+        "provider": "direct_media",
+        "can_import_directly": True,
+        "message": "Direct media URL verified and ready for import."
+    }
+
+@router.post("/import/direct-url")
+async def import_direct_url(payload: UrlImportRequest, db: Session = Depends(get_db)):
+    """Downloads an authorized direct video stream and queues it for AI clipping."""
+    project_id = str(uuid.uuid4())
+    try:
+        dest_path = await download_authorized_media_url(payload.url, project_id)
+        meta = ffprobe_metadata(dest_path)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    project = Project(
+        id=project_id,
+        title=payload.title or Path(dest_path).stem.replace("_", " ").title(),
+        source_filename=Path(dest_path).name,
+        source_path=dest_path,
+        duration=meta["duration"],
+        width=meta["width"],
+        height=meta["height"],
+        fps=meta["fps"],
+        status="uploaded",
+        progress=5,
+        current_stage="Queued for AI Processing",
+        template_name=payload.template_name or "Podcast Shorts",
+        target_shorts_count=max(1, min(7, payload.target_shorts_count or 5)),
+        min_duration=payload.min_duration or 75.0,
+        max_duration=payload.max_duration or 90.0
+    )
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+
+    dispatch_project_pipeline(project.id)
+    return {"project_id": project.id, "message": "Remote video imported successfully and queued for processing."}
 
 @router.get("/projects", response_model=List[ProjectResponse])
 def list_projects(db: Session = Depends(get_db)):
     """List all projects sorted by newest first."""
     projects = db.query(Project).order_by(Project.created_at.desc()).all()
-    # Format URLs
     for p in projects:
         for c in p.clips:
             if c.watermark_config_json:
@@ -128,7 +191,6 @@ def delete_project(project_id: str, db: Session = Depends(get_db)):
     if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
 
-    # Remove source video
     if os.path.exists(project.source_path):
         try:
             os.remove(project.source_path)
@@ -236,7 +298,6 @@ def update_clip(clip_id: str, payload: ClipUpdate, db: Session = Depends(get_db)
         clip.watermark_type = payload.watermark_config.type
         clip.watermark_config_json = json.dumps(payload.watermark_config.model_dump())
 
-    # Invalidate previously rendered video on edits
     clip.status = "suggested"
     db.commit()
     db.refresh(clip)
@@ -349,7 +410,6 @@ def list_brand_kits(db: Session = Depends(get_db)):
 def create_brand_kit(payload: BrandKitCreate, db: Session = Depends(get_db)):
     """Create and persist a reusable brand kit."""
     if payload.is_default:
-        # Clear previous default
         db.query(BrandKit).update({BrandKit.is_default: False})
 
     bk = BrandKit(**payload.model_dump())
