@@ -34,7 +34,7 @@ export default function SettingsPage() {
 
       <div className="mt-8 space-y-6">
         {/* AI Transcription Engine Card */}
-        <div className="glass-card rounded-2xl p-6">
+        <div className="saas-card rounded-2xl p-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-500/10 text-purple-400">
               <Cpu className="h-5 w-5" />
@@ -62,7 +62,7 @@ export default function SettingsPage() {
         </div>
 
         {/* Video Rendering Configuration Card */}
-        <div className="glass-card rounded-2xl p-6">
+        <div className="saas-card rounded-2xl p-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-400">
               <Film className="h-5 w-5" />
@@ -94,7 +94,7 @@ export default function SettingsPage() {
         </div>
 
         {/* Multilingual Support Architecture */}
-        <div className="glass-card rounded-2xl p-6">
+        <div className="saas-card rounded-2xl p-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/10 text-blue-400">
               <Globe className="h-5 w-5" />
@@ -119,7 +119,7 @@ export default function SettingsPage() {
         </div>
 
         {/* Local Storage Card */}
-        <div className="glass-card rounded-2xl p-6">
+        <div className="saas-card rounded-2xl p-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400">
               <HardDrive className="h-5 w-5" />

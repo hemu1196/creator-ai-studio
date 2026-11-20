@@ -25,7 +25,6 @@ export default function ProcessingPage() {
         setProject(data);
 
         if (data.status === "completed") {
-          // Finished! Route to results
           setTimeout(() => {
             router.push(`/projects/${id}`);
           }, 800);
@@ -102,7 +101,7 @@ export default function ProcessingPage() {
           return (
             <div
               key={st.name}
-              className={`flex items-center gap-3.5 rounded-xl border p-3.5 transition ${
+              className={`saas-card flex items-center gap-3.5 rounded-xl p-3.5 transition ${
                 isDone
                   ? "border-emerald-500/20 bg-emerald-500/5 text-gray-300"
                   : isCurrent
@@ -140,7 +139,7 @@ export default function ProcessingPage() {
           <p className="mt-1 text-red-400">{error}</p>
           <button
             onClick={handleRetry}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Retry Processing</span>

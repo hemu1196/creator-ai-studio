@@ -131,7 +131,7 @@ export default function BrandKitPage() {
         <button
           type="button"
           onClick={() => setShowCreateModal(true)}
-          className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg hover:opacity-95"
+          className="btn-primary"
         >
           <Plus className="h-4 w-4" />
           <span>New Brand Kit</span>
@@ -143,7 +143,7 @@ export default function BrandKitPage() {
         {brandKits.map((kit) => (
           <div
             key={kit.id}
-            className={`glass-card relative flex flex-col justify-between rounded-2xl p-6 transition hover:border-pink-500/40 ${
+            className={`saas-card relative flex flex-col justify-between rounded-2xl p-6 transition ${
               kit.is_default ? "border-pink-500/50 bg-pink-500/[0.04]" : ""
             }`}
           >
@@ -184,11 +184,11 @@ export default function BrandKitPage() {
             </div>
 
             <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-4">
-              <span className="text-[11px] text-gray-500 capitalize">{kit.watermark_type} watermark</span>
+              <span className="text-[11px] text-gray-400 capitalize">{kit.watermark_type} watermark</span>
               <button
                 type="button"
                 onClick={() => handleDeleteKit(kit.id)}
-                className="rounded-lg p-1.5 text-gray-400 hover:bg-white/10 hover:text-red-400"
+                className="rounded-lg p-1.5 text-gray-400 hover:bg-white/10 hover:text-red-400 transition"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -200,7 +200,7 @@ export default function BrandKitPage() {
       {/* Create Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="glass-card max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/15 p-6 shadow-2xl">
+          <div className="saas-card max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/15 p-6 shadow-2xl">
             <h2 className="text-lg font-bold text-white">Create Reusable Brand Kit</h2>
             <form onSubmit={handleCreateKit} className="mt-4 space-y-4">
               <div>
@@ -211,7 +211,7 @@ export default function BrandKitPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. YouTube Main Channel"
-                  className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white"
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white focus:outline-none focus:border-pink-500"
                 />
               </div>
 
@@ -222,7 +222,7 @@ export default function BrandKitPage() {
                   value={textWatermark}
                   onChange={(e) => setTextWatermark(e.target.value)}
                   placeholder="@ChannelName"
-                  className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white"
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white focus:outline-none focus:border-pink-500"
                 />
               </div>
 
@@ -239,7 +239,7 @@ export default function BrandKitPage() {
                   <button
                     type="button"
                     onClick={() => logoInputRef.current?.click()}
-                    className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10"
+                    className="btn-secondary text-xs py-1.5 px-3"
                   >
                     <Upload className="h-3.5 w-3.5" />
                     <span>Upload Logo Image</span>
@@ -256,7 +256,7 @@ export default function BrandKitPage() {
                   <select
                     value={position}
                     onChange={(e) => setPosition(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-white/10 bg-[#161822] px-3 py-1.5 text-xs text-white"
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-[#141724] px-3 py-1.5 text-xs text-white focus:outline-none"
                   >
                     <option value="top_right">Top Right</option>
                     <option value="top_left">Top Left</option>
@@ -270,7 +270,7 @@ export default function BrandKitPage() {
                   <select
                     value={captionPreset}
                     onChange={(e) => setCaptionPreset(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-white/10 bg-[#161822] px-3 py-1.5 text-xs text-white"
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-[#141724] px-3 py-1.5 text-xs text-white focus:outline-none"
                   >
                     <option value="Modern Pop">Modern Pop</option>
                     <option value="Minimal Clean">Minimal Clean</option>
@@ -286,9 +286,9 @@ export default function BrandKitPage() {
                   id="defaultCheck"
                   checked={isDefault}
                   onChange={(e) => setIsDefault(e.target.checked)}
-                  className="rounded border-white/20 bg-white/5 accent-pink-500"
+                  className="rounded border-white/20 bg-white/5 accent-pink-500 cursor-pointer"
                 />
-                <label htmlFor="defaultCheck" className="text-xs text-gray-300">
+                <label htmlFor="defaultCheck" className="text-xs text-gray-300 cursor-pointer">
                   Set as Default Brand Kit for new projects
                 </label>
               </div>
@@ -297,13 +297,13 @@ export default function BrandKitPage() {
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="rounded-lg px-4 py-2 text-xs font-semibold text-gray-400 hover:text-white"
+                  className="btn-secondary text-xs py-2 px-4"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-pink-600 px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-pink-500"
+                  className="btn-primary text-xs py-2 px-5"
                 >
                   Save Preset
                 </button>

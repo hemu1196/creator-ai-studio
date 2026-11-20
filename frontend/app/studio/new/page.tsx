@@ -39,7 +39,6 @@ export default function StudioNewPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Fetch saved brand kits
     fetch("/api/brand-kits")
       .then((res) => res.json())
       .then((data) => {
@@ -113,13 +112,17 @@ export default function StudioNewPage() {
       {/* Header & Mode Switcher */}
       <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center">
         <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-400 mb-1">
+            <Video className="h-3.5 w-3.5" />
+            <span>Studio Workflow</span>
+          </div>
           <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-            Creator AI Studio
+            Create AI Shorts
           </h1>
-          <p className="mt-1 text-sm text-gray-400">
+          <p className="mt-1 text-xs text-gray-400">
             {mode === "easy"
               ? "Easy Mode: Fast, streamlined 4-step creation for beginners."
-              : "Advanced Mode: Complete control over trimming, templates, scoring, and branding."}
+              : "Advanced Mode: Granular control over trimming, templates, duration, and branding."}
           </p>
         </div>
 
@@ -130,7 +133,7 @@ export default function StudioNewPage() {
             onClick={() => setMode("easy")}
             className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
               mode === "easy"
-                ? "bg-indigo-500 text-white shadow"
+                ? "bg-indigo-600 text-white shadow"
                 : "text-gray-400 hover:text-white"
             }`}
           >
@@ -153,13 +156,13 @@ export default function StudioNewPage() {
       </div>
 
       {uploadError && (
-        <div className="mt-6 flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
+        <div className="mt-6 flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs text-red-300">
           <AlertCircle className="h-5 w-5 shrink-0" />
           <span>{uploadError}</span>
         </div>
       )}
 
-      {/* Main Form Area */}
+      {/* Main Grid Area */}
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
         {/* Left: Video Dropzone & Source Preview */}
         <div className="lg:col-span-7 space-y-6">
@@ -168,7 +171,7 @@ export default function StudioNewPage() {
               onDragOver={(e) => e.preventDefault()}
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
-              className="glass-card flex min-h-[340px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-white/20 p-8 text-center transition hover:border-indigo-400/60 hover:bg-white/[0.02]"
+              className="saas-card flex min-h-[340px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-500/30 p-8 text-center transition hover:border-indigo-400"
             >
               <input
                 ref={fileInputRef}
@@ -180,19 +183,19 @@ export default function StudioNewPage() {
               <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-500/10 text-indigo-400 ring-1 ring-indigo-500/30 mb-4">
                 <Upload className="h-8 w-8" />
               </div>
-              <h3 className="text-lg font-bold text-white">Upload Your Video</h3>
+              <h3 className="text-base font-bold text-white">Upload Long Video</h3>
               <p className="mt-1 text-xs text-gray-400">
                 Drag and drop your long-form MP4, MOV, or MKV file here
               </p>
-              <span className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-500 px-4 py-2 text-xs font-semibold text-white shadow-md">
+              <span className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md">
                 Browse Files
               </span>
-              <span className="mt-3 text-[11px] text-gray-500">
+              <span className="mt-3 text-[10px] text-gray-500">
                 Up to 2GB supported • 100% processed locally
               </span>
             </div>
           ) : (
-            <div className="glass-card rounded-2xl p-4">
+            <div className="saas-card rounded-2xl p-4">
               <div className="flex items-center justify-between pb-3">
                 <div className="flex items-center gap-2">
                   <Video className="h-4 w-4 text-indigo-400" />
@@ -217,7 +220,7 @@ export default function StudioNewPage() {
                 <video
                   src={previewUrl}
                   controls
-                  className="max-h-[360px] w-full"
+                  className="max-h-[340px] w-full"
                   onLoadedMetadata={(e) => {
                     const dur = e.currentTarget.duration;
                     setVideoDuration(dur);
@@ -235,8 +238,8 @@ export default function StudioNewPage() {
           )}
 
           {/* Project Title Input */}
-          <div className="glass-card rounded-xl p-4">
-            <label className="block text-xs font-semibold uppercase tracking-wider text-gray-400">
+          <div className="saas-card rounded-xl p-4">
+            <label className="block text-xs font-semibold text-gray-300">
               Project Title
             </label>
             <input
@@ -244,15 +247,15 @@ export default function StudioNewPage() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Scaling Tech Startups Episode 4"
-              className="mt-2 w-full rounded-lg border border-white/10 bg-white/5 px-3.5 py-2.5 text-sm text-white placeholder-gray-500 focus:border-indigo-500 focus:outline-none"
+              className="mt-2 w-full rounded-lg border border-white/10 bg-white/5 px-3.5 py-2 text-xs text-white placeholder-gray-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
         </div>
 
         {/* Right: Settings & Controls */}
         <div className="lg:col-span-5 space-y-6">
-          <div className="glass-card rounded-2xl p-6 space-y-5">
-            <h2 className="text-base font-bold text-white flex items-center gap-2">
+          <div className="saas-card rounded-2xl p-6 space-y-5">
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-indigo-400" />
               <span>Generation Settings</span>
             </h2>
@@ -263,7 +266,7 @@ export default function StudioNewPage() {
                 <label className="text-xs font-semibold text-gray-300">
                   Number of Shorts
                 </label>
-                <span className="text-sm font-bold text-indigo-400">{shortsCount} Shorts</span>
+                <span className="text-xs font-bold text-indigo-400">{shortsCount} Shorts</span>
               </div>
               <input
                 type="range"
@@ -272,7 +275,7 @@ export default function StudioNewPage() {
                 step="1"
                 value={shortsCount}
                 onChange={(e) => setShortsCount(parseInt(e.target.value))}
-                className="mt-2 w-full accent-indigo-500"
+                className="mt-2 w-full accent-indigo-500 cursor-pointer"
               />
               <div className="mt-1 flex justify-between text-[10px] text-gray-500">
                 <span>1</span>
@@ -329,7 +332,7 @@ export default function StudioNewPage() {
                 <select
                   value={templateName}
                   onChange={(e) => setTemplateName(e.target.value)}
-                  className="w-full rounded-lg border border-white/10 bg-[#161822] px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-white/10 bg-[#141724] px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
                 >
                   <option value="Podcast Shorts">Podcast Shorts</option>
                   <option value="Educational Shorts">Educational Shorts</option>
@@ -355,7 +358,7 @@ export default function StudioNewPage() {
                     onClick={() => setCaptionPreset(preset)}
                     className={`rounded-lg border px-3 py-2 text-left text-xs font-medium transition ${
                       captionPreset === preset
-                        ? "border-indigo-500 bg-indigo-500/20 text-white"
+                        ? "border-indigo-500 bg-indigo-600/20 text-white"
                         : "border-white/10 bg-white/5 text-gray-400 hover:text-white"
                     }`}
                   >
@@ -365,7 +368,7 @@ export default function StudioNewPage() {
               </div>
             </div>
 
-            {/* Quick Watermark Section */}
+            {/* Watermark Section */}
             <div className="border-t border-white/10 pt-4 space-y-3">
               <label className="block text-xs font-semibold text-gray-300">
                 Watermark & Branding
@@ -385,7 +388,7 @@ export default function StudioNewPage() {
                         setWatermarkPosition(bk.position || "top_right");
                       }
                     }}
-                    className="mt-1 w-full rounded-lg border border-white/10 bg-[#161822] px-3 py-1.5 text-xs text-white"
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-[#141724] px-3 py-1.5 text-xs text-white"
                   >
                     <option value="">None / Custom</option>
                     {brandKits.map((bk) => (
@@ -432,7 +435,7 @@ export default function StudioNewPage() {
                     <select
                       value={watermarkPosition}
                       onChange={(e) => setWatermarkPosition(e.target.value)}
-                      className="rounded border border-white/10 bg-[#161822] px-2 py-1 text-[11px] text-white"
+                      className="rounded border border-white/10 bg-[#141724] px-2 py-1 text-[11px] text-white"
                     >
                       <option value="top_right">Top Right</option>
                       <option value="top_left">Top Left</option>
@@ -451,7 +454,7 @@ export default function StudioNewPage() {
                 type="button"
                 disabled={!file || isUploading}
                 onClick={handleGenerate}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 py-3.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:opacity-95 disabled:opacity-50"
+                className="btn-primary w-full py-3 text-sm font-bold shadow-lg shadow-indigo-500/25 disabled:opacity-50"
               >
                 {isUploading ? (
                   <>
@@ -466,7 +469,7 @@ export default function StudioNewPage() {
                   </>
                 )}
               </button>
-              <p className="mt-2 text-center text-[11px] text-gray-500">
+              <p className="mt-2 text-center text-[10px] text-gray-500">
                 AI will inspect and extract high-retention 75–90s clips
               </p>
             </div>

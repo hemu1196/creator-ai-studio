@@ -59,7 +59,7 @@ export default function DashboardPage() {
 
         <Link
           href="/studio/new"
-          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg hover:opacity-95"
+          className="btn-primary"
         >
           <Plus className="h-4 w-4" />
           <span>New Video</span>
@@ -71,7 +71,7 @@ export default function DashboardPage() {
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-500 border-t-transparent" />
         </div>
       ) : projects.length === 0 ? (
-        <div className="mt-12 glass-card flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 p-12 text-center">
+        <div className="mt-12 saas-card flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 p-12 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/10 text-indigo-400 mb-4">
             <Video className="h-7 w-7" />
           </div>
@@ -81,7 +81,7 @@ export default function DashboardPage() {
           </p>
           <Link
             href="/studio/new"
-            className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-indigo-500"
+            className="btn-primary mt-5"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Create First Project</span>
@@ -100,7 +100,7 @@ export default function DashboardPage() {
               <Link
                 key={p.id}
                 href={targetUrl}
-                className="glass-card group flex flex-col justify-between overflow-hidden rounded-2xl border border-white/10 p-5 transition hover:border-indigo-500/40 hover:bg-white/[0.03]"
+                className="saas-card group flex flex-col justify-between overflow-hidden rounded-2xl p-5 no-underline transition"
               >
                 <div>
                   <div className="flex items-center justify-between">
@@ -120,7 +120,7 @@ export default function DashboardPage() {
                     <button
                       type="button"
                       onClick={(e) => handleDelete(p.id, e)}
-                      className="rounded-lg p-1 text-gray-500 hover:bg-white/10 hover:text-red-400"
+                      className="rounded-lg p-1 text-gray-500 hover:bg-white/10 hover:text-red-400 transition"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

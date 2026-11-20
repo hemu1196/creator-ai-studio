@@ -81,12 +81,10 @@ export default function ClipEditorPage() {
     fetchClip();
   }, [clipId]);
 
-  // Video time update tracker
   const handleTimeUpdate = () => {
     if (!videoRef.current) return;
     const t = videoRef.current.currentTime;
     setCurrentTime(t);
-    // Loop playback within clip boundaries
     if (t >= endTime) {
       videoRef.current.currentTime = startTime;
     }
@@ -159,7 +157,7 @@ export default function ClipEditorPage() {
         body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error("Failed to save changes.");
-      setSaveMessage("Changes saved successfully!");
+      setSaveMessage("Saved!");
       setTimeout(() => setSaveMessage(null), 3000);
       fetchClip();
     } catch (err) {
@@ -170,13 +168,11 @@ export default function ClipEditorPage() {
   };
 
   const handleRender = async () => {
-    // Save first then trigger render
     await handleSave();
     setIsRendering(true);
 
     try {
       await fetch(`/api/clips/${clipId}/render`, { method: "POST" });
-      // Poll until rendered
       const checkInterval = setInterval(async () => {
         const r = await fetch(`/api/clips/${clipId}`);
         const d = await r.json();
@@ -228,7 +224,6 @@ export default function ClipEditorPage() {
     );
   }
 
-  // Positioning classes for live watermark preview
   const positionClasses: Record<string, string> = {
     top_left: "top-4 left-4",
     top_center: "top-4 left-1/2 -translate-x-1/2",
@@ -248,7 +243,7 @@ export default function ClipEditorPage() {
         <div>
           <Link
             href={`/projects/${clip?.project_id}`}
-            className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white mb-2"
+            className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white mb-2 no-underline"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to All Clips</span>
@@ -273,7 +268,7 @@ export default function ClipEditorPage() {
             type="button"
             onClick={handleSave}
             disabled={isSaving}
-            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-white hover:bg-white/10"
+            className="btn-secondary text-xs py-2"
           >
             <Save className="h-3.5 w-3.5" />
             <span>Save Settings</span>
@@ -283,7 +278,7 @@ export default function ClipEditorPage() {
             <a
               href={`/storage/renders/${clip.id}.mp4`}
               download={`${title.replace(/[^a-zA-Z0-9]/g, "_")}.mp4`}
-              className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-lg hover:bg-emerald-500"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-lg hover:bg-emerald-500 transition no-underline"
             >
               <Download className="h-4 w-4" />
               <span>Download MP4</span>
@@ -293,7 +288,7 @@ export default function ClipEditorPage() {
               type="button"
               disabled={isRendering}
               onClick={handleRender}
-              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 px-5 py-2 text-xs font-bold text-white shadow-lg hover:opacity-95 disabled:opacity-50"
+              className="btn-primary text-xs py-2 disabled:opacity-50"
             >
               {isRendering ? (
                 <>
@@ -315,7 +310,7 @@ export default function ClipEditorPage() {
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
         {/* Left: 9:16 Video Canvas with Live Overlays */}
         <div className="lg:col-span-5 flex flex-col items-center">
-          <div className="glass-card relative aspect-[9/16] w-full max-w-[340px] overflow-hidden rounded-2xl border border-white/15 bg-black shadow-2xl">
+          <div className="saas-card relative aspect-[9/16] w-full max-w-[340px] overflow-hidden rounded-2xl border border-white/15 bg-black shadow-2xl">
             {/* Native Video Stream */}
             <video
               ref={videoRef}
@@ -388,7 +383,7 @@ export default function ClipEditorPage() {
             <div className="flex gap-2">
               <button
                 onClick={togglePlay}
-                className="rounded-lg bg-white/10 px-3 py-1.5 text-xs text-white hover:bg-white/20"
+                className="btn-secondary text-xs py-1.5 px-3"
               >
                 {isPlaying ? "Pause" : "Play Clip"}
               </button>
@@ -399,7 +394,7 @@ export default function ClipEditorPage() {
         {/* Right: Customization Tabs & Tool Panels */}
         <div className="lg:col-span-7 space-y-6">
           {/* Trimming & Boundaries */}
-          <div className="glass-card rounded-2xl p-5 space-y-4">
+          <div className="saas-card rounded-2xl p-5 space-y-4">
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
               <Sliders className="h-4 w-4 text-indigo-400" />
               <span>Trim & Boundaries (75–90s Recommended)</span>
@@ -413,7 +408,7 @@ export default function ClipEditorPage() {
                   step="0.5"
                   value={startTime}
                   onChange={(e) => setStartTime(parseFloat(e.target.value) || 0)}
-                  className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white"
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>
               <div>
@@ -423,14 +418,14 @@ export default function ClipEditorPage() {
                   step="0.5"
                   value={endTime}
                   onChange={(e) => setEndTime(parseFloat(e.target.value) || 0)}
-                  className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white"
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>
             </div>
           </div>
 
           {/* 9:16 Framing & Resolution */}
-          <div className="glass-card rounded-2xl p-5 space-y-4">
+          <div className="saas-card rounded-2xl p-5 space-y-4">
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
               <Video className="h-4 w-4 text-purple-400" />
               <span>Framing & Resolution</span>
@@ -496,7 +491,7 @@ export default function ClipEditorPage() {
           </div>
 
           {/* Captions Studio */}
-          <div className="glass-card rounded-2xl p-5 space-y-4">
+          <div className="saas-card rounded-2xl p-5 space-y-4">
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
               <Palette className="h-4 w-4 text-yellow-400" />
               <span>Captions Theme</span>
@@ -520,8 +515,8 @@ export default function ClipEditorPage() {
             </div>
           </div>
 
-          {/* CUSTOM WATERMARK STUDIO (SECTION 6) */}
-          <div className="glass-card rounded-2xl p-5 space-y-5 border border-pink-500/20">
+          {/* CUSTOM WATERMARK STUDIO */}
+          <div className="saas-card rounded-2xl p-5 space-y-5 border border-pink-500/20">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold text-white flex items-center gap-2">
                 <Shield className="h-4 w-4 text-pink-400" />
@@ -570,7 +565,7 @@ export default function ClipEditorPage() {
                       value={watermarkText}
                       onChange={(e) => setWatermarkText(e.target.value)}
                       placeholder="@MyCreatorChannel"
-                      className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white"
+                      className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white focus:outline-none focus:border-pink-500"
                     />
                   </div>
                 )}
@@ -590,7 +585,7 @@ export default function ClipEditorPage() {
                       <button
                         type="button"
                         onClick={() => logoInputRef.current?.click()}
-                        className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-white hover:bg-white/10"
+                        className="btn-secondary text-xs py-1.5 px-3"
                       >
                         <Upload className="h-3.5 w-3.5" />
                         <span>Upload Logo</span>
@@ -605,7 +600,7 @@ export default function ClipEditorPage() {
                   </div>
                 )}
 
-                {/* 3x3 Position Selector (Section 6.D) */}
+                {/* 3x3 Position Selector */}
                 <div>
                   <label className="text-xs text-gray-400 font-semibold block mb-2">
                     3×3 Watermark Position Matrix
@@ -652,7 +647,7 @@ export default function ClipEditorPage() {
                       step="0.05"
                       value={watermarkOpacity}
                       onChange={(e) => setWatermarkOpacity(parseFloat(e.target.value))}
-                      className="w-full accent-pink-500"
+                      className="w-full accent-pink-500 cursor-pointer"
                     />
                   </div>
                   <div>
@@ -667,12 +662,12 @@ export default function ClipEditorPage() {
                       step="0.02"
                       value={watermarkScale}
                       onChange={(e) => setWatermarkScale(parseFloat(e.target.value))}
-                      className="w-full accent-pink-500"
+                      className="w-full accent-pink-500 cursor-pointer"
                     />
                   </div>
                 </div>
 
-                {/* Timing Selector (Section 6.F) */}
+                {/* Timing Selector */}
                 <div>
                   <span className="text-xs text-gray-400 font-semibold block mb-2">
                     Watermark Timing
