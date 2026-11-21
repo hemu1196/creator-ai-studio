@@ -3,7 +3,7 @@ from pathlib import Path
 
 BASE_DIR = Path("/Users/hemachandra/creator")
 BACKEND_DIR = BASE_DIR / "backend"
-STORAGE_DIR = BASE_DIR / "storage"
+STORAGE_DIR = Path(os.environ.get("CREATOR_STUDIO_STORAGE_DIR", str(BASE_DIR / "storage")))
 
 # Subdirectories for storage
 VIDEOS_DIR = STORAGE_DIR / "videos"

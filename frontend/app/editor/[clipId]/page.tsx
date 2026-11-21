@@ -8,7 +8,7 @@ import {
   Palette, Sliders, Video, CheckCircle, RefreshCw, Layers, Shield,
   Globe
 } from "lucide-react";
-import { api, safeFetch } from "@/lib/api";
+import { api, safeFetch, mediaUrl, downloadClip } from "@/lib/api";
 
 export default function ClipEditorPage() {
   const { clipId } = useParams() as { clipId: string };
@@ -117,26 +117,34 @@ export default function ClipEditorPage() {
     fetchClip();
   }, [clipId]);
 
+  const previewStart = clip?.rendered_url ? 0 : startTime;
+  const previewEnd = clip?.rendered_url ? endTime - startTime : endTime;
+
   const handleTimeUpdate = () => {
     if (!videoRef.current) return;
     const t = videoRef.current.currentTime;
     setCurrentTime(t);
-    if (t >= endTime) {
-      videoRef.current.currentTime = startTime;
+    if (t >= previewEnd) {
+      videoRef.current.currentTime = previewStart;
     }
   };
 
-  const togglePlay = () => {
+  const togglePlay = async () => {
     if (!videoRef.current) return;
     if (isPlaying) {
       videoRef.current.pause();
       setIsPlaying(false);
     } else {
-      if (videoRef.current.currentTime < startTime || videoRef.current.currentTime >= endTime) {
-        videoRef.current.currentTime = startTime;
+      if (videoRef.current.currentTime < previewStart || videoRef.current.currentTime >= previewEnd) {
+        videoRef.current.currentTime = previewStart;
       }
-      videoRef.current.play();
-      setIsPlaying(true);
+      try {
+        await videoRef.current.play();
+        setIsPlaying(true);
+      } catch {
+        setIsPlaying(false);
+        setSaveMessage("Unable to play this preview. Check the engine connection and render the clip again.");
+      }
     }
   };
 
@@ -306,9 +314,14 @@ export default function ClipEditorPage() {
             <span>Save Settings</span>
           </button>
 
-          {clip?.status === "rendered" && clip?.rendered_video_path ? (
+          {clip?.status === "rendered" && clip?.rendered_url ? (
             <a
-              href={`/storage/renders/${clip.id}.mp4`}
+              href={mediaUrl(`/api/clips/${clip.id}/download`)}
+              onClick={async (event) => {
+                event.preventDefault();
+                try { await downloadClip(clip.id); }
+                catch (error) { window.alert(error instanceof Error ? error.message : "Download failed."); }
+              }}
               download={`${title.replace(/[^a-zA-Z0-9]/g, "_")}.mp4`}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-lg hover:bg-emerald-500 transition no-underline"
             >
@@ -346,13 +359,18 @@ export default function ClipEditorPage() {
             {/* Native Video Stream */}
             <video
               ref={videoRef}
-              src={clip?.rendered_video_path ? `/storage/renders/${clip.id}.mp4` : `/storage/videos/${clip?.project?.source_filename ? clip?.project_id + "." + clip?.project?.source_filename.split(".").pop() : ""}`}
+              src={clip?.rendered_url || clip?.preview_url ? mediaUrl(clip.rendered_url || clip.preview_url) : undefined}
+              controls
+              playsInline
+              onPlay={() => setIsPlaying(true)}
+              onPause={() => setIsPlaying(false)}
+              onError={() => setSaveMessage("Video preview could not load. Please check the engine and render again.")}
               onTimeUpdate={handleTimeUpdate}
               className={`h-full w-full ${framingStyle === "center" ? "object-cover" : "object-contain bg-black/90"}`}
             />
 
             {/* LIVE WATERMARK OVERLAY PREVIEW */}
-            {watermarkType !== "none" && (
+            {!clip?.rendered_url && watermarkType !== "none" && (
               <div
                 className={`pointer-events-none absolute ${positionClasses[watermarkPosition] || "top-4 right-4"} flex items-center gap-2 rounded-full px-3 py-1.5 backdrop-blur-md shadow-md border border-white/20`}
                 style={{
@@ -378,29 +396,7 @@ export default function ClipEditorPage() {
               </div>
             )}
 
-            {/* LIVE CAPTION PREVIEW */}
-            {captionPreset !== "None" && (
-              <div className="pointer-events-none absolute bottom-14 left-4 right-4 text-center">
-                <div className="inline-block rounded-2xl bg-black/75 px-4 py-2 border border-white/10 shadow-lg">
-                  <p className="text-xs font-bold text-white">
-                    Transforming content with{" "}
-                    <span className="text-yellow-300 underline font-extrabold">
-                      active captions
-                    </span>
-                  </p>
-                </div>
-              </div>
-            )}
 
-            {/* Center Play/Pause button toggle */}
-            <button
-              onClick={togglePlay}
-              className="absolute inset-0 flex items-center justify-center bg-transparent group"
-            >
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md opacity-0 group-hover:opacity-100 transition shadow-xl">
-                {isPlaying ? <Pause className="h-6 w-6" /> : <Play className="h-6 w-6 fill-white" />}
-              </div>
-            </button>
           </div>
 
           {/* Timeline & Scrubber */}
@@ -410,8 +406,21 @@ export default function ClipEditorPage() {
               <span className="font-semibold text-indigo-400">
                 Duration: {(endTime - startTime).toFixed(1)}s
               </span>
-              <span>{endTime.toFixed(1)}s</span>
+              <span>{previewEnd.toFixed(1)}s</span>
             </div>
+            <input
+              aria-label="Preview position"
+              type="range"
+              min={previewStart}
+              max={Math.max(previewStart, previewEnd)}
+              step="0.1"
+              value={Math.min(previewEnd, Math.max(previewStart, currentTime))}
+              onChange={(event) => {
+                if (videoRef.current) videoRef.current.currentTime = Number(event.target.value);
+                setCurrentTime(Number(event.target.value));
+              }}
+              className="w-full"
+            />
             <div className="flex gap-2">
               <button
                 onClick={togglePlay}
@@ -624,7 +633,7 @@ export default function ClipEditorPage() {
               ))}
             </div>
 
-            {watermarkType !== "none" && (
+            {!clip?.rendered_url && watermarkType !== "none" && (
               <div className="space-y-4 pt-2">
                 {/* Text Watermark Input */}
                 {(watermarkType === "text" || watermarkType === "both") && (

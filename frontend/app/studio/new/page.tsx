@@ -7,7 +7,7 @@ import {
   AlertCircle, Palette, ArrowRight, Shield, Layers, Link as LinkIcon,
   Globe, Info
 } from "lucide-react";
-import { api, safeFetch } from "@/lib/api";
+import { api, safeFetch, uploadWithProgress } from "@/lib/api";
 
 export default function StudioNewPage() {
   const router = useRouter();
@@ -52,6 +52,8 @@ export default function StudioNewPage() {
   // Submission status
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadStats, setUploadStats] = useState<string | null>(null);
 
   useEffect(() => {
     api.get("/api/brand-kits").then((res) => {
@@ -106,10 +108,15 @@ export default function StudioNewPage() {
   const handleGenerate = async () => {
     setIsSubmitting(true);
     setErrorMessage(null);
+    setUploadProgress(null);
+    setUploadStats(null);
 
     try {
       if (inputTab === "upload") {
         if (!file) throw new Error("Please select a video file first.");
+
+        setUploadProgress(0);
+        setUploadStats(`0 MB / ${(file.size / (1024 * 1024)).toFixed(1)} MB`);
 
         const formData = new FormData();
         formData.append("file", file);
@@ -122,7 +129,11 @@ export default function StudioNewPage() {
         formData.append("caption_language", captionLanguage);
         formData.append("transcription_model", transcriptionModel);
 
-        const res = await safeFetch("/api/upload", { method: "POST", body: formData }, 120000);
+        const res = await uploadWithProgress("/api/upload", formData, (pct, loaded, total) => {
+          setUploadProgress(pct);
+          setUploadStats(`${(loaded / (1024 * 1024)).toFixed(1)} MB / ${(total / (1024 * 1024)).toFixed(1)} MB`);
+        }, 600000);
+
         if (!res.ok) {
           throw new Error(res.error || "Upload failed.");
         }
@@ -154,6 +165,8 @@ export default function StudioNewPage() {
     } catch (err: any) {
       setErrorMessage(err.message || "An unexpected error occurred.");
       setIsSubmitting(false);
+      setUploadProgress(null);
+      setUploadStats(null);
     }
   };
 
@@ -664,6 +677,29 @@ export default function StudioNewPage() {
                 </div>
               )}
             </div>
+
+            {/* Real-time Upload & Processing Progress */}
+            {uploadProgress !== null && (
+              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold">
+                  <span className="text-indigo-300">
+                    {uploadProgress < 100 ? "Uploading Video File..." : "Validating & Queuing Local AI Processing..."}
+                  </span>
+                  <span className="text-white font-mono">{uploadProgress}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 transition-all duration-300"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
+                {uploadStats && (
+                  <div className="text-[10px] text-gray-400 text-right font-mono">
+                    {uploadStats}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Generate Action Button */}
             <div className="pt-2">

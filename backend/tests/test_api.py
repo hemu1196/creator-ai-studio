@@ -81,3 +81,43 @@ def test_api_settings():
     assert "Creator AI Studio" in data["platform"]
     assert "Whisper" in data["transcription_engine"]
     assert "complex_script_shaping" in data
+
+def test_direct_upload_ticket_and_signed_upload():
+    """Verify cryptographically signed upload tickets and direct signed upload."""
+    ticket_res = client.post(
+        "/api/upload/direct-ticket",
+        json={"filename": "large_podcast_78mb.mp4", "file_size": 82171529}
+    )
+    assert ticket_res.status_code == 200
+    ticket_data = ticket_res.json()
+    assert "token" in ticket_data
+    assert "upload_url" in ticket_data
+    assert ticket_data["max_size_bytes"] >= 82171529
+
+    # Test direct upload using the signed token
+    with open(FIXTURE_VIDEO, "rb") as f:
+        upload_res = client.post(
+            "/api/upload/signed",
+            data={
+                "token": ticket_data["token"],
+                "title": "Signed Upload 78MB Video",
+                "template_name": "Podcast Shorts",
+                "target_shorts_count": "2",
+                "min_duration": "75.0",
+                "max_duration": "90.0"
+            },
+            files={"file": ("large_podcast_78mb.mp4", f, "video/mp4")}
+        )
+    assert upload_res.status_code == 200
+    up_data = upload_res.json()
+    assert up_data["project_id"] == ticket_data["project_id"]
+
+def test_signed_upload_invalid_token_rejected():
+    """Verify forged or expired tokens are rejected with 403."""
+    with open(FIXTURE_VIDEO, "rb") as f:
+        res = client.post(
+            "/api/upload/signed",
+            data={"token": "forged_project.9999999999.invalid_signature"},
+            files={"file": ("test.mp4", f, "video/mp4")}
+        )
+    assert res.status_code == 403

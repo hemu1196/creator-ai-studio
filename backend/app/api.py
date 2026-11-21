@@ -1,13 +1,17 @@
+import hashlib
+import hmac
 import json
 import os
 import shutil
+import time
 import uuid
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks, Request
 from sqlalchemy.orm import Session
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from app.config import (
     VIDEOS_DIR, WATERMARKS_DIR, EXPORTS_DIR, RENDERS_DIR,
@@ -19,7 +23,7 @@ from app.schemas import (
     ProjectResponse, ClipResponse, ClipUpdate, BrandKitCreate,
     BrandKitResponse, BatchApplyBrandKit, TranscriptResponse,
     UrlInspectRequest, UrlImportRequest, RetranscribeRequest,
-    TranscriptUpdateRequest
+    TranscriptUpdateRequest, UploadTicketRequest, UploadTicketResponse
 )
 from app.services.video_engine import ffprobe_metadata, batch_zip_export
 from app.services.watermark_renderer import validate_image
@@ -31,13 +35,156 @@ from app.services.url_importer import (
 
 router = APIRouter(prefix="/api")
 
+SECRET_UPLOAD_KEY = os.environ.get("CREATOR_STUDIO_SECRET", "creator-studio-secure-token-2026")
+UPLOAD_RATE_LIMITS: dict = {}
+
+def check_upload_rate_limit(client_ip: str, max_requests: int = 30, window_seconds: int = 3600):
+    now = time.time()
+    timestamps = UPLOAD_RATE_LIMITS.get(client_ip, [])
+    timestamps = [t for t in timestamps if now - t < window_seconds]
+    if len(timestamps) >= max_requests:
+        raise HTTPException(
+            status_code=429,
+            detail="Upload rate limit reached (max 30 uploads/hour). Please wait before uploading more videos."
+        )
+    timestamps.append(now)
+    UPLOAD_RATE_LIMITS[client_ip] = timestamps
+
+def generate_ticket_token(project_id: str, filename: str, file_size: int, expires_at: int) -> str:
+    payload = f"{project_id}:{expires_at}"
+    sig = hmac.new(SECRET_UPLOAD_KEY.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    return f"{project_id}.{expires_at}.{sig}"
+
+def verify_ticket_token(token: str) -> str:
+    try:
+        parts = token.split(".")
+        if len(parts) != 3:
+            raise ValueError("Malformed token")
+        project_id, expires_str, sig = parts
+        expires_at = int(expires_str)
+        if time.time() > expires_at:
+            raise HTTPException(status_code=403, detail="Upload ticket has expired. Please request a new ticket.")
+        expected_sig = hmac.new(SECRET_UPLOAD_KEY.encode(), f"{project_id}:{expires_at}".encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            raise HTTPException(status_code=403, detail="Invalid upload ticket signature.")
+        return project_id
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=403, detail="Invalid upload authorization ticket.")
+
 @router.get("/health")
-def api_health():
+def engine_health():
+    return {"status": "healthy", "service": "creator-ai-studio"}
+
+@router.post("/upload/direct-ticket", response_model=UploadTicketResponse)
+def create_upload_ticket(
+    req: Request,
+    payload: UploadTicketRequest
+):
+    """
+    Issues a cryptographically signed upload authorization ticket.
+    Enforces server-side size quota (up to 2GB) and rate limits.
+    Directs browser uploads straight to backend/storage, bypassing Vercel's 4.5MB limit.
+    """
+    client_ip = req.client.host if req.client else "unknown"
+    check_upload_rate_limit(client_ip)
+
+    ext = Path(payload.filename).suffix.lower()
+    allowed_exts = [".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"]
+    if ext not in allowed_exts:
+        raise HTTPException(status_code=400, detail=f"Unsupported format '{ext}'. Allowed: {', '.join(allowed_exts)}")
+
+    if payload.file_size > MAX_UPLOAD_SIZE_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"File exceeds maximum allowed size ({MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)} MB)."
+        )
+
+    project_id = str(uuid.uuid4())
+    expires_at = int(time.time()) + 3600  # Valid for 1 hour
+    token = generate_ticket_token(project_id, payload.filename, payload.file_size, expires_at)
+
+    return UploadTicketResponse(
+        project_id=project_id,
+        upload_url="/api/upload/signed",
+        token=token,
+        max_size_bytes=MAX_UPLOAD_SIZE_BYTES,
+        expires_at=expires_at,
+        filename=payload.filename
+    )
+
+@router.post("/upload/signed")
+async def upload_signed_video(
+    token: str = Form(...),
+    file: UploadFile = File(...),
+    title: Optional[str] = Form(None),
+    template_name: Optional[str] = Form("Podcast Shorts"),
+    target_shorts_count: Optional[int] = Form(5),
+    min_duration: Optional[float] = Form(75.0),
+    max_duration: Optional[float] = Form(90.0),
+    language: Optional[str] = Form("auto"),
+    caption_language: Optional[str] = Form("same"),
+    transcription_model: Optional[str] = Form("base"),
+    db: Session = Depends(get_db)
+):
+    """
+    Accepts an authenticated direct/resumable upload using a signed ticket.
+    Bypasses cloud serverless function limits for files from 10MB to 2GB.
+    """
+    project_id = verify_ticket_token(token)
+
+    ext = Path(file.filename).suffix.lower()
+    allowed_exts = [".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"]
+    if ext not in allowed_exts:
+        raise HTTPException(status_code=400, detail=f"Unsupported video format '{ext}'.")
+
+    save_filename = f"{project_id}{ext}"
+    dest_path = VIDEOS_DIR / save_filename
+
+    total_size = 0
+    with open(dest_path, "wb") as f:
+        while chunk := await file.read(1024 * 1024):
+            total_size += len(chunk)
+            if total_size > MAX_UPLOAD_SIZE_BYTES:
+                dest_path.unlink(missing_ok=True)
+                raise HTTPException(status_code=400, detail="File exceeds maximum allowed size (2GB).")
+            f.write(chunk)
+
+    try:
+        meta = ffprobe_metadata(str(dest_path))
+    except Exception as e:
+        dest_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=f"Invalid or corrupted video file: {e}")
+
+    project = Project(
+        id=project_id,
+        title=title or Path(file.filename).stem.replace("_", " ").title(),
+        source_filename=file.filename,
+        source_path=str(dest_path),
+        duration=meta["duration"],
+        width=meta["width"],
+        height=meta["height"],
+        fps=meta["fps"],
+        status="uploaded",
+        progress=5,
+        current_stage="Queued for AI Processing",
+        template_name=template_name or "Podcast Shorts",
+        target_shorts_count=max(1, min(7, target_shorts_count or 5)),
+        min_duration=min_duration or 75.0,
+        max_duration=max_duration or 90.0,
+        language=language or "auto",
+        caption_language=caption_language or "same",
+        transcription_model=transcription_model or "base"
+    )
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+
+    dispatch_project_pipeline(project.id)
     return {
-        "status": "healthy",
-        "service": "creator-ai-studio",
-        "engine": "local_whisper_ffmpeg",
-        "storage": str(STORAGE_DIR)
+        "project_id": project.id,
+        "message": "Authenticated signed upload successful and queued for processing."
     }
 
 @router.post("/upload")
@@ -388,6 +535,68 @@ def render_clip(clip_id: str, db: Session = Depends(get_db)):
     dispatch_clip_render(clip.id)
     return {"message": "Rendering started.", "clip_id": clip.id}
 
+@router.get("/clips/{clip_id}/download-token")
+def get_clip_download_token(clip_id: str, db: Session = Depends(get_db)):
+    """Generates an authorized time-limited download token for a rendered MP4."""
+    clip = db.query(Clip).filter(Clip.id == clip_id).first()
+    if not clip:
+        raise HTTPException(status_code=404, detail="Clip not found.")
+
+    if not clip.rendered_url:
+        raise HTTPException(status_code=404, detail="Render this clip before downloading.")
+    expires_at = int(time.time()) + 3600  # 1 hour
+    sig = hmac.new(SECRET_UPLOAD_KEY.encode(), f"dl:{clip_id}:{expires_at}".encode(), hashlib.sha256).hexdigest()
+    token = f"{clip_id}.{expires_at}.{sig}"
+    return {
+        "clip_id": clip_id,
+        "token": token,
+        "download_url": f"/api/clips/{clip_id}/download?token={token}",
+        "expires_at": expires_at
+    }
+
+@router.api_route("/clips/{clip_id}/download", methods=["GET", "HEAD"])
+def download_clip_signed(
+    clip_id: str,
+    token: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
+    """
+    Secure, authorized download endpoint for rendered MP4 Shorts.
+    Validates signed token or direct access with attachment header.
+    """
+    clip = db.query(Clip).filter(Clip.id == clip_id).first()
+    if not clip:
+        raise HTTPException(status_code=404, detail="Clip not found.")
+
+    if token:
+        try:
+            parts = token.split(".")
+            if len(parts) != 3:
+                raise ValueError("Malformed token")
+            c_id, exp_str, sig = parts
+            if c_id != clip_id or time.time() > int(exp_str):
+                raise HTTPException(status_code=403, detail="Download link has expired.")
+            expected = hmac.new(SECRET_UPLOAD_KEY.encode(), f"dl:{clip_id}:{exp_str}".encode(), hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(sig, expected):
+                raise HTTPException(status_code=403, detail="Invalid download token signature.")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=403, detail="Unauthorized download request.")
+
+    video_path = clip.rendered_video_path or str(RENDERS_DIR / f"{clip.id}.mp4")
+    if not os.path.exists(video_path):
+        raise HTTPException(status_code=404, detail="Rendered video file not found on disk. Please render the clip first.")
+
+    safe_title = "".join(c for c in clip.title if c.isalnum() or c in (" ", "_", "-")).rstrip()
+    download_filename = f"{safe_title.replace(' ', '_')}_1080p.mp4"
+
+    return FileResponse(
+        video_path,
+        media_type="video/mp4",
+        filename=download_filename
+    )
+
 @router.post("/projects/{project_id}/render-all")
 def render_all_clips(project_id: str, db: Session = Depends(get_db)):
     """Triggers background rendering for all clips in the project."""
@@ -402,7 +611,7 @@ def render_all_clips(project_id: str, db: Session = Depends(get_db)):
     db.commit()
     return {"message": f"Queued {len(project.clips)} clips for rendering."}
 
-@router.get("/projects/{project_id}/export-zip")
+@router.api_route("/projects/{project_id}/export-zip", methods=["GET", "HEAD"])
 def export_project_zip(project_id: str, db: Session = Depends(get_db)):
     """Exports all rendered MP4s in a single ZIP download."""
     project = db.query(Project).filter(Project.id == project_id).first()
@@ -413,13 +622,14 @@ def export_project_zip(project_id: str, db: Session = Depends(get_db)):
     if not rendered_clips:
         raise HTTPException(status_code=400, detail="No rendered videos found. Please render clips first.")
 
-    zip_path = str(EXPORTS_DIR / f"{project.title.replace(' ', '_')}_Shorts.zip")
+    zip_path = str(EXPORTS_DIR / f"{project.id}_{uuid.uuid4().hex}.zip")
     batch_zip_export(rendered_clips, zip_path, project.title)
 
     return FileResponse(
         zip_path,
         media_type="application/zip",
-        filename=f"{project.title.replace(' ', '_')}_Shorts.zip"
+        filename=f"{project.id}_Shorts.zip",
+        background=BackgroundTask(os.unlink, zip_path)
     )
 
 # --- Watermark Asset & Brand Kit Endpoints ---

@@ -1,5 +1,7 @@
 "use client";
 
+import { downloadClip, mediaUrl } from "@/lib/api";
+
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -233,7 +235,7 @@ export default function ClipResultsPage() {
 
           {anyRendered && (
             <a
-              href={`/api/projects/${id}/export-zip`}
+              href={mediaUrl(`/api/projects/${id}/export-zip`)}
               download
               className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-emerald-500/20 hover:opacity-95 transition no-underline"
             >
@@ -278,7 +280,7 @@ export default function ClipResultsPage() {
       {/* Suggested Clips Grid */}
       <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {clips.map((clip: any, idx: number) => {
-          const isRendered = clip.status === "rendered" && clip.rendered_video_path;
+          const isRendered = clip.status === "rendered" && clip.rendered_url;
           const isRendering = clip.status === "rendering";
 
           return (
@@ -291,15 +293,15 @@ export default function ClipResultsPage() {
                 <div className="relative aspect-[9/16] w-full overflow-hidden bg-black">
                   {isRendered ? (
                     <video
-                      src={`/storage/renders/${clip.id}.mp4`}
+                      src={mediaUrl(clip.rendered_url)}
                       controls
                       className="h-full w-full object-cover"
                     />
                   ) : (
                     <div className="relative h-full w-full">
-                      {clip.thumbnail_path && (
+                      {clip.thumbnail_url && (
                         <img
-                          src={`/storage/thumbnails/${clip.thumbnail_path.split("/").pop()}`}
+                          src={mediaUrl(clip.thumbnail_url)}
                           alt={clip.title}
                           className="h-full w-full object-cover opacity-80"
                         />
@@ -366,7 +368,12 @@ export default function ClipResultsPage() {
 
                 {isRendered ? (
                   <a
-                    href={`/storage/renders/${clip.id}.mp4`}
+                    href={mediaUrl(`/api/clips/${clip.id}/download`)}
+              onClick={async (event) => {
+                event.preventDefault();
+                try { await downloadClip(clip.id); }
+                catch (error) { window.alert(error instanceof Error ? error.message : "Download failed."); }
+              }}
                     download={`${clip.title.replace(/[^a-zA-Z0-9]/g, "_")}.mp4`}
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow hover:bg-emerald-500 transition no-underline flex-1"
                   >

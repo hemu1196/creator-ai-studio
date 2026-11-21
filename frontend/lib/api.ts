@@ -147,6 +147,104 @@ export async function checkEngineHealth(): Promise<EngineStatus> {
   };
 }
 
+/**
+ * Uploads a file with real-time progress callbacks and informative error handling
+ */
+export function uploadWithProgress<T = any>(
+  endpoint: string,
+  formData: FormData,
+  onProgress?: (percent: number, loaded: number, total: number) => void,
+  timeoutMs: number = 600000
+): Promise<ApiResponse<T>> {
+  const baseUrl = getApiBaseUrl();
+  const url = endpoint.startsWith("http") ? endpoint : `${baseUrl}${endpoint}`;
+
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.timeout = timeoutMs;
+
+    if (xhr.upload && onProgress) {
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) {
+          const percent = Math.min(100, Math.round((e.loaded / e.total) * 100));
+          onProgress(percent, e.loaded, e.total);
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      const contentType = xhr.getResponseHeader("content-type") || "";
+      const isJson = contentType.includes("application/json");
+
+      if (isJson) {
+        try {
+          const data = JSON.parse(xhr.responseText);
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve({ ok: true, status: xhr.status, data });
+          } else {
+            resolve({
+              ok: false,
+              status: xhr.status,
+              data: null,
+              error: data?.detail || data?.error || `Upload failed with status ${xhr.status}`,
+              isOffline: xhr.status === 503 || data?.offline === true,
+            });
+          }
+          return;
+        } catch {}
+      }
+
+      // Non-JSON responses (e.g. Vercel 413, 500, 502, 504)
+      let friendlyError = `Server returned ${xhr.status} (${xhr.statusText || "Error"}).`;
+      const text = xhr.responseText || "";
+      if (
+        xhr.status === 413 ||
+        text.includes("FUNCTION_PAYLOAD_TOO_LARGE") ||
+        text.includes("Request Entity Too Large")
+      ) {
+        friendlyError =
+          "Video file exceeds Vercel Serverless proxy limit (4.5 MB). Large videos (78 MB+) cannot be proxied through Vercel. Please run Creator AI Studio locally (./start.sh) or connect your private backend tunnel.";
+      } else if (xhr.status === 500) {
+        friendlyError =
+          "Upload failed with Server 500. This occurs when large files exceed proxy body size buffers. Please verify the backend is running and proxy body limit is configured.";
+      } else if (xhr.status === 502 || xhr.status === 504) {
+        friendlyError = "Backend service gateway timed out or is unreachable.";
+      }
+
+      resolve({
+        ok: false,
+        status: xhr.status,
+        data: null,
+        error: friendlyError,
+        isOffline: xhr.status === 502 || xhr.status === 503 || xhr.status === 504,
+      });
+    };
+
+    xhr.onerror = () => {
+      resolve({
+        ok: false,
+        status: 0,
+        data: null,
+        error: "Network error during video upload. Please check backend connection.",
+        isOffline: true,
+      });
+    };
+
+    xhr.ontimeout = () => {
+      resolve({
+        ok: false,
+        status: 408,
+        data: null,
+        error: `Upload timed out after ${timeoutMs / 1000} seconds. The connection or file is too slow.`,
+        isOffline: false,
+      });
+    };
+
+    xhr.send(formData);
+  });
+}
+
 export const api = {
   get: <T = any>(endpoint: string, timeoutMs?: number) =>
     safeFetch<T>(endpoint, { method: "GET" }, timeoutMs),
@@ -169,6 +267,13 @@ export const api = {
     );
   },
 
+  upload: <T = any>(
+    endpoint: string,
+    formData: FormData,
+    onProgress?: (percent: number, loaded: number, total: number) => void,
+    timeoutMs?: number
+  ) => uploadWithProgress<T>(endpoint, formData, onProgress, timeoutMs),
+
   patch: <T = any>(endpoint: string, body?: any, timeoutMs?: number) => {
     return safeFetch<T>(
       endpoint,
@@ -184,3 +289,15 @@ export const api = {
   delete: <T = any>(endpoint: string, timeoutMs?: number) =>
     safeFetch<T>(endpoint, { method: "DELETE" }, timeoutMs),
 };
+
+/** Resolve backend-issued media paths for local or explicitly configured engines. */
+export function mediaUrl(path: string): string {
+  return /^https?:\/\//.test(path) ? path : `${getApiBaseUrl()}${path}`;
+}
+
+/** Request a fresh ticket at click time so long-open projects do not use expired links. */
+export async function downloadClip(clipId: string): Promise<void> {
+  const result = await safeFetch<{ download_url: string }>(`/api/clips/${clipId}/download-token`);
+  if (!result.ok || !result.data) throw new Error(result.error || "Unable to prepare download.");
+  window.location.assign(mediaUrl(result.data.download_url));
+}

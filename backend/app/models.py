@@ -90,6 +90,33 @@ class Clip(Base):
 
     project = relationship("Project", back_populates="clips")
 
+    @staticmethod
+    def media_url(path):
+        from pathlib import Path
+        from urllib.parse import quote
+        from app.config import STORAGE_DIR
+        if not path:
+            return None
+        try:
+            file = Path(path).resolve()
+            relative = file.relative_to(STORAGE_DIR.resolve())
+            return "/storage/" + quote(relative.as_posix()) if file.is_file() else None
+        except ValueError:
+            return None
+
+    @property
+    def rendered_url(self):
+        url = self.media_url(self.rendered_video_path)
+        return f"{url}?v={self.updated_at.isoformat()}" if url and self.updated_at else url
+
+    @property
+    def preview_url(self):
+        return self.media_url(self.project.source_path)
+
+    @property
+    def thumbnail_url(self):
+        return self.media_url(self.thumbnail_path)
+
 class BrandKit(Base):
     __tablename__ = "brand_kits"
 

@@ -166,3 +166,16 @@ class BrandKitResponse(BrandKitCreate):
 class BatchApplyBrandKit(BaseModel):
     brand_kit_id: str
     apply_to_all_clips: bool = True
+
+class UploadTicketRequest(BaseModel):
+    filename: str
+    file_size: int
+    content_type: Optional[str] = "video/mp4"
+
+class UploadTicketResponse(BaseModel):
+    project_id: str
+    upload_url: str
+    token: str
+    max_size_bytes: int
+    expires_at: int
+    filename: str
