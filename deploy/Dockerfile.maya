@@ -1,0 +1,11 @@
+# Optional separate Linux/NVIDIA service. Not executed or hardware-tested on this Mac.
+FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv git ffmpeg libsndfile1 ca-certificates && rm -rf /var/lib/apt/lists/*
+ARG MAYA_REVISION=c6b376868e268551d065c4206193e96257bef4a1
+RUN git clone https://github.com/MayaResearch/maya2-native.git /opt/maya && cd /opt/maya && git checkout "$MAYA_REVISION"
+RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir -e '/opt/maya[server]' --extra-index-url https://download.pytorch.org/whl/cu128
+ENV PATH=/opt/venv/bin:$PATH HF_HOME=/models/huggingface
+RUN useradd --uid 10001 --create-home creator && mkdir /models && chown -R creator:creator /models /opt/maya
+USER creator
+WORKDIR /opt/maya
+CMD ["python", "-m", "maya3.server", "--ckpt", "maya-research/maya2-native", "--host", "0.0.0.0", "--port", "8080", "--max-seats", "1"]

@@ -77,6 +77,18 @@ def verify_ticket_token(token: str) -> str:
 def engine_health():
     return {"status": "healthy", "service": "creator-ai-studio"}
 
+def validated_upload_voice(raw, db):
+    from app.voice_schemas import VoiceSettings, validate_settings
+    from app.voice_api import owner
+    try:
+        settings = VoiceSettings.model_validate_json(raw)
+        validate_settings(settings, db, owner())
+        return settings.model_dump_json()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(422, "Invalid voice settings.") from exc
+
 @router.post("/upload/direct-ticket", response_model=UploadTicketResponse)
 def create_upload_ticket(
     req: Request,
@@ -129,6 +141,10 @@ async def upload_signed_video(
     language: Optional[str] = Form("auto"),
     caption_language: Optional[str] = Form("same"),
     transcription_model: Optional[str] = Form("base"),
+    branding_json: str = Form('{}'),
+    rights_json: str = Form('{}'),
+    creation_mode: str = Form("long"),
+    voice_settings: str = Form('{}'),
     db: Session = Depends(get_db)
 ):
     """
@@ -148,6 +164,10 @@ async def upload_signed_video(
     save_filename = f"{project_id}{ext}"
     dest_path = VIDEOS_DIR / save_filename
 
+    from app.rights_api import declaration,record_declaration
+    rights=declaration(rights_json)
+    from app.branding_settings import validate_branding
+    branding=validate_branding(branding_json,db)
     total_size = 0
     with open(dest_path, "wb") as f:
         while chunk := await file.read(1024 * 1024):
@@ -166,6 +186,9 @@ async def upload_signed_video(
     project = Project(
         id=project_id,
         title=title or Path(file.filename).stem.replace("_", " ").title(),
+        creation_mode=creation_mode if creation_mode in ("short","longform") else "long",
+        branding_settings_json=json.dumps(branding),
+        voice_settings_json=validated_upload_voice(voice_settings, db),
         source_filename=file.filename,
         source_path=str(dest_path),
         duration=meta["duration"],
@@ -183,6 +206,7 @@ async def upload_signed_video(
         caption_language=caption_language or "same",
         transcription_model=transcription_model or "base"
     )
+    record_declaration(db,project,rights)
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -205,6 +229,10 @@ async def upload_video(
     language: Optional[str] = Form("auto"),
     caption_language: Optional[str] = Form("same"),
     transcription_model: Optional[str] = Form("base"),
+    branding_json: str = Form('{}'),
+    rights_json: str = Form('{}'),
+    creation_mode: str = Form("long"),
+    voice_settings: str = Form('{}'),
     db: Session = Depends(get_db)
 ):
     """Uploads a video file and starts the multilingual AI clipping pipeline."""
@@ -220,6 +248,10 @@ async def upload_video(
     save_filename = f"{project_id}{ext}"
     dest_path = VIDEOS_DIR / save_filename
 
+    from app.rights_api import declaration,record_declaration
+    rights=declaration(rights_json)
+    from app.branding_settings import validate_branding
+    branding=validate_branding(branding_json,db)
     total_size = 0
     with open(dest_path, "wb") as f:
         while chunk := await file.read(1024 * 1024):
@@ -238,6 +270,9 @@ async def upload_video(
     project = Project(
         id=project_id,
         title=title or Path(file.filename).stem.replace("_", " ").title(),
+        creation_mode=creation_mode if creation_mode in ("short","longform") else "long",
+        branding_settings_json=json.dumps(branding),
+        voice_settings_json=validated_upload_voice(voice_settings, db),
         source_filename=file.filename,
         source_path=str(dest_path),
         duration=meta["duration"],
@@ -255,6 +290,7 @@ async def upload_video(
         caption_language=caption_language or "same",
         transcription_model=transcription_model or "base"
     )
+    record_declaration(db,project,rights)
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -300,6 +336,8 @@ async def import_direct_url(payload: UrlImportRequest, db: Session = Depends(get
     from app.security import cloud_mode
     if cloud_mode():
         raise HTTPException(409, "Use direct cloud uploads for public processing.")
+    from app.rights_api import declaration,record_declaration
+    rights=declaration(payload.rights)
     try:
         dest_path = await download_authorized_media_url(payload.url, project_id)
         meta = ffprobe_metadata(dest_path)
@@ -326,6 +364,7 @@ async def import_direct_url(payload: UrlImportRequest, db: Session = Depends(get
         caption_language=payload.caption_language or "same",
         transcription_model=payload.transcription_model or "base"
     )
+    record_declaration(db,project,rights)
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -369,26 +408,10 @@ def delete_project(project_id: str, db: Session = Depends(get_db)):
     if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
 
-    from app.security import cloud_mode
-    if cloud_mode():
-        from app.models import ProcessingJob, UploadSession
-        targets = [project.id] + [clip.id for clip in project.clips]
-        jobs = db.query(ProcessingJob).filter(ProcessingJob.target_id.in_(targets))
-        if jobs.filter(ProcessingJob.status == "running").first():
-            raise HTTPException(status_code=409, detail="Wait for active processing to finish before deleting this project.")
-        jobs.filter(ProcessingJob.status == "queued").update({ProcessingJob.status: "cancelled"}, synchronize_session=False)
-        from app.services.object_storage import remove_project_objects
-        remove_project_objects(project)
-        db.query(UploadSession).filter(UploadSession.project_id == project.id).update({UploadSession.status: "deleted"}, synchronize_session=False)
-    if os.path.exists(project.source_path):
-        try:
-            os.remove(project.source_path)
-        except Exception:
-            pass
-
-    db.delete(project)
-    db.commit()
-    return {"message": "Project deleted successfully."}
+    from app.media_lifecycle import request_deletion,dispatch_delete,lock
+    with lock:request=request_deletion(db,project,'project')
+    dispatch_delete(request)
+    return {"message":"Project deletion requested.","deletion_id":request}
 
 @router.post("/projects/{project_id}/retry")
 def retry_project(project_id: str, db: Session = Depends(get_db)):
@@ -531,7 +554,7 @@ def overlay_preview(clip_id: str, payload: ClipUpdate, db: Session = Depends(get
     wm = payload.watermark_config.model_dump() if payload.watermark_config else json.loads(clip.watermark_config_json or '{"type":"none"}')
     validate_logo_reference(wm.get("logo_path"), db)
     social = payload.engagement_config.model_dump() if payload.engagement_config else clip.engagement_config
-    layer, layout = compose_branding(wm, social)
+    layer, layout = compose_branding(wm, social,clip.canvas_width,clip.canvas_height)
     output = io.BytesIO(); layer.save(output, format="PNG")
     from PIL import Image
     images = {}
@@ -571,9 +594,14 @@ def update_clip(clip_id: str, payload: ClipUpdate, db: Session = Depends(get_db)
 
     proposed_start = payload.start_time if payload.start_time is not None else clip.start_time
     proposed_end = payload.end_time if payload.end_time is not None else clip.end_time
-    if proposed_start < 0 or proposed_end <= proposed_start or (clip.project.duration > 0 and proposed_end > clip.project.duration):
+    if proposed_start < 0 or proposed_end <= proposed_start or (not clip.edit_settings_json and clip.project.duration > 0 and proposed_end > clip.project.duration):
         raise HTTPException(status_code=422, detail="Trim boundaries must be inside the source video.")
     clip.duration = round(proposed_end - proposed_start, 2)
+    if payload.voice_settings is not None:
+        from app.voice_schemas import validate_settings
+        from app.voice_api import owner
+        validate_settings(payload.voice_settings, db, owner())
+        clip.voice_settings_json = payload.voice_settings.model_dump_json()
     if payload.title is not None:
         clip.title = payload.title
     if payload.description is not None:
@@ -587,6 +615,7 @@ def update_clip(clip_id: str, payload: ClipUpdate, db: Session = Depends(get_db)
         clip.duration = round(clip.end_time - clip.start_time, 2)
     if payload.framing_style is not None:
         clip.framing_style = payload.framing_style
+    if payload.caption_style is not None:clip.caption_style_json=payload.caption_style.model_dump_json()
     if payload.caption_preset is not None:
         clip.caption_preset = payload.caption_preset
     if payload.render_resolution is not None:
@@ -617,10 +646,16 @@ def render_clip(clip_id: str, db: Session = Depends(get_db)):
     if not clip:
         raise HTTPException(status_code=404, detail="Clip not found.")
 
+    from app.rights_api import require_export_review
+    try:require_export_review(db,clip.project)
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+    if clip.project.deletion_pending or clip.project.source_deleted_at:raise HTTPException(409,'Source unavailable or deletion pending.')
     clip.status = "rendering"
     db.commit()
 
-    dispatch_clip_render(clip.id)
+    try:dispatch_clip_render(clip.id)
+    except Exception as exc:
+        clip.status="failed";db.commit();raise HTTPException(503,"Unable to queue export: "+str(exc)) from exc
     return {"message": "Rendering started.", "clip_id": clip.id}
 
 @router.get("/clips/{clip_id}/download-token")
@@ -681,7 +716,7 @@ def download_clip_signed(
         raise HTTPException(status_code=404, detail="Rendered video file not found on disk. Please render the clip first.")
 
     safe_title = "".join(c for c in clip.title if c.isalnum() or c in (" ", "_", "-")).rstrip()
-    download_filename = f"{safe_title.replace(' ', '_')}_1080p.mp4"
+    download_filename = f"{safe_title.replace(' ', '_')}_{clip.canvas_width}x{clip.canvas_height}.mp4"
 
     return FileResponse(
         video_path,

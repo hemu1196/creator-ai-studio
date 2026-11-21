@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any, Literal
 from datetime import datetime
+from app.voice_schemas import VoiceSettings
 
 class ProjectCreate(BaseModel):
     title: Optional[str] = None
@@ -16,6 +17,7 @@ class UrlInspectRequest(BaseModel):
     url: str
 
 class UrlImportRequest(BaseModel):
+    rights: Dict[str, Any] = Field(default_factory=dict)
     url: str
     title: Optional[str] = None
     template_name: Optional[str] = "Podcast Shorts"
@@ -69,6 +71,10 @@ class EngagementConfig(BaseModel):
     y: float = Field(0.86, ge=0, le=1)
 
 class CaptionConfig(BaseModel):
+    position_y: float = Field(0.735,ge=0.55,le=0.76)
+    font_scale: float = Field(1,ge=0.7,le=1.3)
+    text_color_hex: Optional[str] = Field(None,pattern=r"^#[0-9a-fA-F]{6}$")
+    highlight_color_hex: Optional[str] = Field(None,pattern=r"^#[0-9a-fA-F]{6}$")
     preset: str = "Modern Pop"
     font_family: str = "Montserrat"
     font_size: int = 24
@@ -81,6 +87,7 @@ class CaptionConfig(BaseModel):
     margin_v: int = 140
 
 class ClipUpdate(BaseModel):
+    voice_settings: Optional[VoiceSettings] = None
     title: Optional[str] = None
     description: Optional[str] = None
     hook: Optional[str] = None
@@ -94,6 +101,14 @@ class ClipUpdate(BaseModel):
     render_resolution: Optional[str] = "1080p"
 
 class ClipResponse(BaseModel):
+    caption_style: Dict[str, Any] = Field(default_factory=dict)
+    error_message: Optional[str] = None
+    canvas_width: int = 1080
+    canvas_height: int = 1920
+    voice_settings: Dict[str, Any] = Field(default_factory=lambda: {"mode":"original"})
+    creation_mode: str = "long"
+    source_width: int = 0
+    source_height: int = 0
     id: str
     project_id: str
     title: str
@@ -130,6 +145,13 @@ class TranscriptResponse(BaseModel):
     segments: List[Dict[str, Any]]
 
 class ProjectResponse(BaseModel):
+    narration_asset_id: Optional[str] = None
+    media_state: str = "available"
+    source_deleted_at: Optional[datetime] = None
+    exports_deleted_at: Optional[datetime] = None
+    deletion_pending: bool = False
+    rights_required: bool = False
+    creation_mode: str = "long"
     id: str
     title: str
     source_filename: str

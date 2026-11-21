@@ -128,3 +128,10 @@
   color: #ffffff;
   border-color: rgba(255, 255, 255, 0.2);
 }
+
+/* Keyboard and reduced-motion accessibility across the existing Studio controls. */
+:focus-visible { outline: 2px solid #a5b4fc; outline-offset: 3px; }
+button:disabled { cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

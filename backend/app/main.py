@@ -6,12 +6,19 @@ from app.config import STORAGE_DIR
 from app.database import engine, Base, run_db_migrations
 from app.api import router
 from app.cloud_api import router as cloud_router
+from app.voice_api import router as voice_router
+from app.creation_api import router as creation_router
 from app.security import cloud_mode, authenticate_request
+from app.media_lifecycle import router as media_router
+from app.account_deletion import router as account_deletion_router
+from app import v6_models
+from app.rights_api import router as rights_router
+from app.timeline import router as timeline_router
 import os
 
 # Refuse an unsafe/incomplete public configuration rather than exposing local mode.
 if cloud_mode():
-    required = ["DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY", "CREATOR_STUDIO_SECRET", "S3_ENDPOINT_URL", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "CREATOR_ALLOWED_ORIGINS", "CREATOR_ALLOWED_EMAILS"]
+    required = ["DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY", "CREATOR_STUDIO_SECRET", "S3_ENDPOINT_URL", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "CREATOR_ALLOWED_ORIGINS"]
     missing = [name for name in required if not os.getenv(name)]
     if not os.getenv("DATABASE_URL", "").startswith("postgresql"):
         missing.append("PostgreSQL DATABASE_URL")
@@ -49,6 +56,12 @@ if not cloud_mode():
 # Include API endpoints
 app.include_router(router)
 app.include_router(cloud_router)
+app.include_router(voice_router)
+app.include_router(creation_router)
+app.include_router(rights_router)
+app.include_router(timeline_router)
+app.include_router(media_router)
+app.include_router(account_deletion_router)
 
 @app.get("/health")
 def health_check():

@@ -1,4 +1,6 @@
 "use client";
+import MediaActions from "@/components/MediaActions";
+import RecoverableVideo from "@/components/RecoverableVideo";
 
 import { downloadClip, downloadZip, mediaUrl } from "@/lib/api";
 
@@ -163,6 +165,8 @@ export default function ClipResultsPage() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <MediaActions project={project}/>
+      <a className="saas-btn-secondary mb-5 inline-flex" href={`/copyright?project=${id}`}>Review copyright permissions</a>
       {/* Back button & Title */}
       <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center">
         <div>
@@ -177,7 +181,7 @@ export default function ClipResultsPage() {
             {project?.title}
           </h1>
           <p className="mt-1 text-xs text-gray-400">
-            Source: {project?.source_filename} • {Math.floor((project?.duration || 0) / 60)}m {Math.floor((project?.duration || 0) % 60)}s • {clips.length} Suggested Shorts
+            Source: {project?.source_filename} • {Math.floor((project?.duration || 0) / 60)}m {Math.floor((project?.duration || 0) % 60)}s • {clips.length} {project?.creation_mode === "long" ? "suggested Shorts" : "editable video"}
           </p>
           <div className="mt-2.5 flex items-center gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-300">
@@ -287,7 +291,7 @@ export default function ClipResultsPage() {
       {/* Suggested Clips Grid */}
       <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {clips.map((clip: any, idx: number) => {
-          const isRendered = clip.status === "rendered" && clip.rendered_url;
+          const isRendered = !!clip.rendered_url;
           const isRendering = clip.status === "rendering";
 
           return (
@@ -299,7 +303,7 @@ export default function ClipResultsPage() {
                 {/* 9:16 Video Preview Frame */}
                 <div className="relative aspect-[9/16] w-full overflow-hidden bg-black">
                   {isRendered ? (
-                    <video
+                    <RecoverableVideo clipId={clip.id}
                       src={mediaUrl(clip.rendered_url)}
                       controls
                       className="h-full w-full object-cover"
@@ -334,7 +338,7 @@ export default function ClipResultsPage() {
                   {/* Top Status & Score Badges */}
                   <div className="absolute top-3 left-3 flex items-center gap-1.5">
                     <span className="rounded-lg bg-black/70 px-2 py-0.5 text-[11px] font-extrabold text-indigo-400 backdrop-blur-sm border border-indigo-500/30">
-                      ★ {clip.score?.toFixed(0)}/100
+                      {clip.creation_mode === "long" ? `★ ${clip.score?.toFixed(0)}/100` : "Creator-selected"}
                     </span>
                     <span className="rounded-lg bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-gray-300 backdrop-blur-sm">
                       #{idx + 1}
@@ -352,7 +356,7 @@ export default function ClipResultsPage() {
 
                 {/* Content Details */}
                 <div className="p-4">
-                  <h3 className="text-sm font-bold text-white line-clamp-1">{clip.title}</h3>
+                  <h3 className="text-sm font-bold text-white line-clamp-1">{clip.title}</h3><a className="text-indigo-300 text-sm" href={`/timeline/${clip.id}`}>Scene / long-form editor →</a>
                   <p className="mt-1 text-xs text-gray-400 line-clamp-2 leading-relaxed">
                     {clip.description}
                   </p>

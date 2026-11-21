@@ -9,6 +9,12 @@ import { accessToken } from "./auth";
  * - Graceful fallback and offline detection
  */
 
+function responseError(value:unknown,fallback:string):string {
+ if(typeof value==='string')return value;
+ if(Array.isArray(value))return value.map(v=>typeof v?.msg==='string'?v.msg:'Invalid form value').join('; ');
+ return fallback;
+}
+
 export interface ApiResponse<T = any> {
   ok: boolean;
   status: number;
@@ -72,7 +78,7 @@ export async function safeFetch<T = any>(
           ok: false,
           status: res.status,
           data: null,
-          error: data?.detail || data?.error || `Request failed with status ${res.status}`,
+          error: responseError(data?.detail || data?.error, `Request failed with status ${res.status}`),
           isOffline: res.status === 503 || data?.offline === true,
         };
       }
@@ -192,7 +198,7 @@ export function uploadWithProgress<T = any>(
               ok: false,
               status: xhr.status,
               data: null,
-              error: data?.detail || data?.error || `Upload failed with status ${xhr.status}`,
+              error: responseError(data?.detail || data?.error, `Upload failed with status ${xhr.status}`),
               isOffline: xhr.status === 503 || data?.offline === true,
             });
           }

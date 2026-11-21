@@ -43,11 +43,19 @@ def publish(path,owner,content_type):
 
 def ensure_local(path,owner):
     target=Path(path)
+    target.resolve().relative_to(STORAGE_DIR.resolve())
     if not target.is_file():
+        import shutil,uuid
+        size=client().head_object(Bucket=bucket(),Key=object_key(path,owner))['ContentLength']
         target.parent.mkdir(parents=True,exist_ok=True)
-        part=target.with_suffix(target.suffix+'.download')
-        client().download_file(bucket(),object_key(path,owner),str(part))
-        part.replace(target)
+        reserve=int(os.getenv('EXPORT_MIN_FREE_BYTES',str(2*1024**3)))
+        if shutil.disk_usage(target.parent).free<size+reserve:raise ValueError('Insufficient worker disk to stage this media safely.')
+        part=target.with_name(target.name+'.'+uuid.uuid4().hex+'.download')
+        try:
+            client().download_file(bucket(),object_key(path,owner),str(part))
+            if part.stat().st_size!=size:raise ValueError('Downloaded media size mismatch.')
+            part.replace(target)
+        finally:part.unlink(missing_ok=True)
     return str(target)
 
 

@@ -30,7 +30,7 @@ export default function SettingsPage() {
           System & AI Settings
         </h1>
         <p className="mt-1 text-sm text-gray-400">
-          Creator AI Studio runs completely offline on your device with no mandatory subscription or API costs.
+          HemLLM Creator Studio runs completely offline on your device with no mandatory subscription or API costs.
         </p>
       </div>
 

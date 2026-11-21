@@ -35,6 +35,21 @@ class Project(Base):
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
     clips = relationship("Clip", back_populates="project", cascade="all, delete-orphan")
+    creation_mode = Column(String(20), default="long")
+    script_text = Column(Text, nullable=True)
+    narration_asset_id = Column(String(36), nullable=True)
+    voice_settings_json = Column(Text, nullable=True)
+
+    branding_settings_json = Column(Text, nullable=True)
+    rights_required = Column(Boolean, default=False)
+    rights_review_hash = Column(String(64), nullable=True)
+    edit_settings_json = Column(Text, nullable=True)
+    source_deleted_at = Column(DateTime, nullable=True)
+    exports_deleted_at = Column(DateTime, nullable=True)
+    media_state = Column(String(40), default="available")
+    retain_until = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    deletion_pending = Column(Boolean, default=False)
     transcript = relationship("Transcript", back_populates="project", uselist=False, cascade="all, delete-orphan")
 
 class Transcript(Base):
@@ -78,6 +93,11 @@ class Clip(Base):
     caption_preset = Column(String(50), default="Modern Pop")  # Modern Pop, Minimal Clean, Neon Viral, Classic Subtitle, None
     caption_style_json = Column(Text, nullable=True)
     
+    @property
+    def caption_style(self):
+        import json
+        return json.loads(self.caption_style_json or "{}")
+
     # Watermark Settings
     watermark_type = Column(String(50), default="none")  # none, text, logo, both
     watermark_config_json = Column(Text, nullable=True)
@@ -90,10 +110,46 @@ class Clip(Base):
         from app.services.overlay_layout import DEFAULT_ENGAGEMENT
         return {**DEFAULT_ENGAGEMENT, **json.loads(self.engagement_config_json or "{}")}
 
+    voice_settings_json = Column(Text, nullable=True)
+    edit_settings_json = Column(Text, nullable=True)
+
+    @property
+    def voice_settings(self):
+        import json
+        return json.loads(self.voice_settings_json or '{"mode":"original"}')
+
+    @property
+    def creation_mode(self):
+        return self.project.creation_mode or "long"
+
+    @property
+    def canvas_size(self):
+        import json
+        if self.edit_settings_json:
+            from app.timeline import Timeline,output_size
+            return output_size(Timeline.model_validate_json(self.edit_settings_json),self.project)
+        if self.framing_style=='preserve' or self.voice_settings.get('preserve_video'):
+            return self.project.width,self.project.height
+        return (720,1280) if self.render_resolution=='720p' else (1080,1920)
+
+    @property
+    def canvas_width(self):return self.canvas_size[0]
+    @property
+    def canvas_height(self):return self.canvas_size[1]
+
+    @property
+    def source_width(self):
+        return self.project.width
+
+    @property
+    def source_height(self):
+        return self.project.height
+
     # Output paths
     thumbnail_path = Column(String(1024), nullable=True)
     preview_video_path = Column(String(1024), nullable=True)
     rendered_video_path = Column(String(1024), nullable=True)
+    error_message = Column(Text, nullable=True)
     render_resolution = Column(String(20), default="1080p")  # 1080p, 720p
 
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
@@ -126,6 +182,7 @@ class Clip(Base):
 
     @property
     def preview_url(self):
+        if self.project.source_deleted_at and not self.preview_video_path:return None
         return self.media_url(self.project.source_path, self.owner_id)
 
     @property

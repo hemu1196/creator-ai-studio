@@ -58,6 +58,12 @@ async def authenticate_request(request, call_next):
             raise HTTPException(401,'Sign in to access your studio.')
         from starlette.concurrency import run_in_threadpool
         claims=await run_in_threadpool(verify_access, authorization[7:])
+        from app.database import SessionLocal
+        from app.v6_models import AccountDeletion
+        if request.url.path not in {'/api/account/deletion','/api/account'}:
+            with SessionLocal() as db:
+                if db.query(AccountDeletion).filter(AccountDeletion.owner_id==claims['sub']).first():
+                    raise HTTPException(403,'This account is disabled because deletion was requested.')
         # Reject legacy multipart bodies before FastAPI spools files to disk.
         if request.method == 'POST' and (request.url.path in {'/api/upload','/api/upload/signed','/api/upload/direct-ticket'} or request.url.path.startswith('/api/import/')):
             return JSONResponse({'detail':'Use direct private cloud uploads.'},status_code=409)
@@ -74,7 +80,9 @@ def configure_tenant_session(db, user_id):
     from sqlalchemy import event
     from sqlalchemy.orm import with_loader_criteria
     from app.models import Project, Clip, Transcript, BrandKit, WatermarkAsset, ApplicationSetting, ProcessingJob, UploadSession
-    classes=(Project,Clip,Transcript,BrandKit,WatermarkAsset,ApplicationSetting,ProcessingJob,UploadSession)
+    from app.voice_models import VoiceProfile, NarrationAsset, VoiceAudit
+    from app.v6_models import RightsAsset,ContentReport,MediaDeletion,AccountDeletion,ReportAudit
+    classes=(ReportAudit,AccountDeletion,RightsAsset,ContentReport,MediaDeletion,AccountDeletion,ReportAudit,Project,Clip,Transcript,BrandKit,WatermarkAsset,ApplicationSetting,ProcessingJob,UploadSession,VoiceProfile,NarrationAsset,VoiceAudit)
     db.info['owner_id']=user_id
     @event.listens_for(db,'do_orm_execute')
     def scope(execution):
@@ -83,6 +91,12 @@ def configure_tenant_session(db, user_id):
                 execution.statement=execution.statement.options(with_loader_criteria(cls,cls.owner_id==user_id,include_aliases=True))
     @event.listens_for(db,'before_flush')
     def stamp(session, context, instances):
+        # Recheck at write time as well as middleware: an already-authenticated
+        # request must not add account data after an erasure request commits.
+        changed=list(session.new)+list(session.dirty)
+        if any(isinstance(item,classes) and not isinstance(item,AccountDeletion) for item in changed):
+            if session.query(AccountDeletion).filter(AccountDeletion.owner_id==user_id).first():
+                raise HTTPException(403,'This account is disabled because deletion was requested.')
         for item in session.new:
             if isinstance(item,classes):
                 item.owner_id=user_id

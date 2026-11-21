@@ -1,0 +1,41 @@
+# Run on a separate Linux NVIDIA host. This is a deployment template, not a tested cloud deployment.
+services:
+  maya:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.maya
+    gpus: all
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 120
+      start_period: 120s
+    restart: unless-stopped
+    volumes: ["model-cache:/models"]
+    networks: [private-model]
+    # No public port: stock Maya has no authentication.
+  voice-worker:
+    build: ..
+    env_file: .env.cloud
+    environment:
+      CREATOR_WORKER_KINDS: voice_synthesis,voice_delete
+      VOICE_SERVICE_URL: http://maya:8080
+      VOICE_ALLOW_PRIVATE_HTTP: "true"
+    command: ["python", "-m", "app.services.jobs"]
+    restart: unless-stopped
+    volumes: ["media:/data", "voices:/private-data", "whisper:/home/creator/.cache/whisper"]
+    networks: [private-model,egress]
+    depends_on:
+      maya:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+networks:
+  private-model:
+  egress:
+volumes:
+  model-cache:
+  media:
+  voices:
+  whisper:

@@ -43,3 +43,23 @@ backend/.pytest_cache/
 *.log
 
 deploy/.env.cloud
+
+private-data/
+
+# Private license documents and uploaded music/scenes
+storage/rights/*
+!storage/rights/.gitkeep
+
+# Credentials and database sidecars
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+!**/.env.*.example
+*.pem
+*.key
+*.sqlite
+*.sqlite3
+storage/*.db-*

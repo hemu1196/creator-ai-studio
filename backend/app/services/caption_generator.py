@@ -194,14 +194,15 @@ def render_harfbuzz_caption_card(
 
     ascent = ft_face.size.ascender >> 6
     descent = abs(ft_face.size.descender >> 6)
-    card_h = ascent + descent + 20
+    padding_scale=min(video_w/1080,video_h/1920)
+    card_h = ascent + descent + max(4,round(20*padding_scale))
     base_y = preset["y_position"]
 
     start_x = (video_w - total_w) // 2
 
     # Background Pill
     if preset["bg_color"][3] > 0:
-        pad_x, pad_y = 30, 16
+        pad_x, pad_y = max(4,round(30*padding_scale)),max(3,round(16*padding_scale))
         pill = [
             start_x - pad_x,
             base_y - pad_y,
@@ -211,7 +212,7 @@ def render_harfbuzz_caption_card(
         draw.rounded_rectangle(pill, radius=24, fill=preset["bg_color"])
 
     cursor_x = start_x
-    baseline = base_y + ascent + 8
+    baseline = base_y + ascent + max(2,round(8*padding_scale))
 
     # Render glyphs
     for w_obj in shaped_words:
@@ -240,7 +241,8 @@ def build_caption_overlay_sequence(
     clip_end: float,
     preset_name: str = "Modern Pop",
     video_w: int = 1080,
-    video_h: int = 1920
+    video_h: int = 1920,
+    style: Optional[Dict[str,Any]] = None
 ) -> Optional[str]:
     """
     Renders transparent PNG caption cards with active word highlighting and
@@ -248,8 +250,12 @@ def build_caption_overlay_sequence(
     Supports English, Telugu, Hindi, and mixed-language scripts with HarfBuzz.
     """
     preset = dict(CAPTION_PRESETS.get(preset_name, CAPTION_PRESETS["Modern Pop"]))
-    preset["font_size"] = round(preset["font_size"] * video_w / 1080)
-    preset["y_position"] = round(video_h * 0.735)
+    style=style or {}
+    preset["font_size"] = max(8,round(max(12,preset["font_size"] * min(video_w/1080,video_h/1920))*float(style.get('font_scale',1))))
+    preset["y_position"] = round(video_h * float(style.get('position_y',0.735)))
+    from PIL import ImageColor
+    if style.get('text_color_hex'):preset['text_color']=(*ImageColor.getrgb(style['text_color_hex']),255)
+    if style.get('highlight_color_hex'):preset['highlight_color']=(*ImageColor.getrgb(style['highlight_color_hex']),255)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Blank transparent frame for silent gaps

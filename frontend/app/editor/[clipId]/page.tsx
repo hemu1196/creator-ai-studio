@@ -1,4 +1,5 @@
 "use client";
+import RecoverableVideo from "@/components/RecoverableVideo";
 
 import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -8,6 +9,7 @@ import {
   Palette, Sliders, Video, CheckCircle, RefreshCw, Layers, Shield,
   Globe
 } from "lucide-react";
+import VoiceControls, { originalVoice, VoiceSettings } from "@/components/VoiceControls";
 import SocialOverlayControls, { defaultEngagement } from "@/components/SocialOverlayControls";
 import { api, safeFetch, mediaUrl, downloadClip } from "@/lib/api";
 
@@ -28,6 +30,7 @@ export default function ClipEditorPage() {
   const [startTime, setStartTime] = useState(0);
   const [endTime, setEndTime] = useState(0);
   const [framingStyle, setFramingStyle] = useState("center");
+  const [captionStyle,setCaptionStyle]=useState<any>({position_y:0.735,font_scale:1});
   const [captionPreset, setCaptionPreset] = useState("Modern Pop");
   const [resolution, setResolution] = useState("1080p");
 
@@ -44,6 +47,7 @@ export default function ClipEditorPage() {
   const [timingStart, setTimingStart] = useState(0);
   const [timingEnd, setTimingEnd] = useState(0);
 
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(originalVoice);
   const [engagement, setEngagement] = useState(defaultEngagement);
   const [watermarkStyle, setWatermarkStyle] = useState<any>({ shadow: false, shadow_opacity: 0.4, background_color: "#111827", background_opacity: 0.55, radius: 24, border_width: 0, border_color: "#ffffff", max_width: 0.84, max_height: 0.13, padding: 16, top_margin: 0.045, offset_x: 0, offset_y: 0 });
   const [overlayPreview, setOverlayPreview] = useState<string | null>(null);
@@ -80,6 +84,7 @@ export default function ClipEditorPage() {
       if (!res.ok) throw new Error(res.error || "Clip not found.");
       const data = res.data;
       setClip(data);
+      setVoiceSettings({...originalVoice,...data.voice_settings});
       setEngagement({...defaultEngagement,...data.engagement_config});
 
       setTitle(data.title);
@@ -87,6 +92,7 @@ export default function ClipEditorPage() {
       setEndTime(data.end_time);
       setFramingStyle(data.framing_style || "center");
       setCaptionPreset(data.caption_preset || "Modern Pop");
+      setCaptionStyle({position_y:0.735,font_scale:1,...data.caption_style});
       setResolution(data.render_resolution || "1080p");
       setClipLanguage(data.language || "en");
 
@@ -202,9 +208,11 @@ export default function ClipEditorPage() {
       end_time: endTime,
       framing_style: framingStyle,
       caption_preset: captionPreset,
+      caption_style: captionStyle,
       render_resolution: resolution,
       watermark_config: watermark,
       engagement_config: engagement,
+      voice_settings: voiceSettings,
     };
 
     try {
@@ -251,7 +259,7 @@ export default function ClipEditorPage() {
     }
   };
 
-  const handleSaveAsBrandKit = async () => {
+  const handleSaveAsBrandKit = async (asDefault = false) => {
     const brandName = prompt("Enter a name for this Brand Kit preset:", title || "My Brand Kit");
     if (!brandName) return;
 
@@ -269,12 +277,12 @@ export default function ClipEditorPage() {
         watermark_style: watermarkStyle,
         engagement_config: engagement,
         caption_preset: captionPreset,
-        is_default: false,
+        is_default: asDefault,
       });
       if (!savedKit.ok) throw new Error(savedKit.error || "Unable to save Brand Kit.");
       alert(`Brand Kit "${brandName}" saved successfully! Available in all projects.`);
     } catch (err) {
-      console.error(err);
+      setSaveMessage(err instanceof Error ? err.message : "Unable to save Brand Kit.");
     }
   };
 
@@ -336,7 +344,7 @@ export default function ClipEditorPage() {
             <span>Save Settings</span>
           </button>
 
-          {clip?.status === "rendered" && clip?.rendered_url ? (
+          {clip?.rendered_url ? (
             <a
               href={mediaUrl(`/api/clips/${clip.id}/download`)}
               onClick={async (event) => {
@@ -373,13 +381,14 @@ export default function ClipEditorPage() {
         </div>
       </div>
 
+      {clip?.status === "failed" && clip?.error_message && <p role="alert" className="text-red-300 mt-4">{clip.error_message}</p>}
       {/* Editor Main Canvas & Tool Panels */}
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
         {/* Left: 9:16 Video Canvas with Live Overlays */}
         <div className="lg:col-span-5 flex flex-col items-center">
-          <div className="saas-card relative aspect-[9/16] w-full max-w-[340px] overflow-hidden rounded-2xl border border-white/15 bg-black shadow-2xl">
+          <div style={{aspectRatio:clip?.canvas_width&&clip?.canvas_height?`${clip.canvas_width}/${clip.canvas_height}`:'9/16'}} className="saas-card relative w-full max-w-[640px] overflow-hidden rounded-2xl border border-white/15 bg-black shadow-2xl">
             {/* Native Video Stream */}
-            <video
+            <RecoverableVideo clipId={clipId} mediaField={liveBranding ? "preview_url" : "rendered_url"}
               ref={videoRef}
               src={liveBranding ? (clip?.preview_url ? mediaUrl(clip.preview_url) : undefined) : (clip?.rendered_url ? mediaUrl(clip.rendered_url) : undefined)}
               onLoadedMetadata={() => { if (videoRef.current) videoRef.current.currentTime = previewStart; }}
@@ -472,6 +481,7 @@ export default function ClipEditorPage() {
               <Video className="h-4 w-4 text-purple-400" />
               <span>Framing & Resolution</span>
             </h2>
+            <button type="button" className="saas-btn-secondary" onClick={()=>setFramingStyle("preserve")}>Keep original aspect ratio</button>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -604,13 +614,14 @@ export default function ClipEditorPage() {
               </h2>
               <button
                 type="button"
-                onClick={handleSaveAsBrandKit}
+                onClick={() => handleSaveAsBrandKit(false)}
                 className="text-xs font-semibold text-pink-400 hover:text-pink-300"
               >
                 + Save as Brand Kit
               </button>
             </div>
 
+            <div className="flex flex-wrap gap-3 text-xs"><button type="button" onClick={()=>{setWatermarkScale(0.18);setWatermarkStyle({...watermarkStyle,max_width:0.84,max_height:0.13});}}>Fit to Frame</button><button type="button" onClick={()=>setWatermarkScale(0.18)}>Reset Size</button><button type="button" onClick={()=>{setWatermarkPosition('top_center');setWatermarkStyle({...watermarkStyle,offset_x:0,offset_y:0});}}>Center Watermark</button><button type="button" onClick={()=>handleSaveAsBrandKit(true)}>Save as Default</button><button type="button" onClick={handleSave}>Apply to This Video</button></div>
             {/* Watermark Type Selector */}
             <div className="grid grid-cols-4 gap-2">
               {[
@@ -777,12 +788,14 @@ export default function ClipEditorPage() {
             )}
           </div>
           <section className="saas-card rounded-2xl p-6 space-y-4">
-            <h2 className="text-lg font-semibold">Branding layout</h2>
+            <section className="space-y-3"><h2 className="text-lg font-semibold">Subtitle styling</h2><label className="block text-sm">Vertical caption position<input type="range" className="w-full" min="0.55" max="0.76" step="0.005" value={captionStyle.position_y} onChange={e=>setCaptionStyle({...captionStyle,position_y:Number(e.target.value)})}/></label><label className="block text-sm">Caption size<input type="range" className="w-full" min="0.7" max="1.3" step="0.05" value={captionStyle.font_scale} onChange={e=>setCaptionStyle({...captionStyle,font_scale:Number(e.target.value)})}/></label><label className="block text-sm">Caption color<input type="color" className="block" value={captionStyle.text_color_hex||'#ffffff'} onChange={e=>setCaptionStyle({...captionStyle,text_color_hex:e.target.value})}/></label><p className="text-xs text-gray-400">Save and render to inspect final subtitles. Position is limited to keep text clear of top branding and bottom graphics.</p></section><h2 className="text-lg font-semibold">Branding layout</h2><label className="block text-sm">Watermark font<select className="saas-input w-full" value={['noto_telugu','noto_devanagari'].includes(watermarkStyle.font)?watermarkStyle.font:'auto'} onChange={e=>setWatermarkStyle({...watermarkStyle,font:e.target.value})}><option value="auto">Automatic script font</option><option value="noto_telugu">Noto Sans Telugu · Latin variant</option><option value="noto_devanagari">Noto Sans Devanagari · Latin variant</option></select></label><p className="text-xs text-gray-400">Telugu and Hindi keep the font required for correct shaping.</p>
             <label className="flex gap-3"><input type="checkbox" checked={watermarkStyle.shadow} onChange={e=>setWatermarkStyle({...watermarkStyle,shadow:e.target.checked})}/>Watermark shadow</label>
             <p className="text-sm text-gray-400">Top Center is the default. Safe zones keep branding and engagement graphics clear of captions.</p>
             {([['background_color','Background color'],['border_color','Border color']] as const).map(([key,label])=><label className="block" key={key}>{label}<input className="ml-3" type="color" value={watermarkStyle[key]} onChange={e=>setWatermarkStyle({...watermarkStyle,[key]:e.target.value})}/></label>)}
             {([['background_opacity','Background opacity',0,1],['radius','Corner radius',0,120],['border_width','Border width',0,8],['max_width','Maximum width',0.1,0.9],['max_height','Maximum height',0.03,0.2],['top_margin','Top margin',0.02,0.2],['offset_x','Horizontal offset',-0.5,0.5],['offset_y','Vertical offset',-0.5,0.5]] as const).map(([key,label,min,max])=><label className="block" key={key}>{label}<input className="block w-full" type="range" min={min} max={max} step={(max-min)/100} value={watermarkStyle[key]} onChange={e=>setWatermarkStyle({...watermarkStyle,[key]:Number(e.target.value)})}/></label>)}
           </section>
+          <a className="saas-btn-secondary mb-4 inline-flex" href={`/timeline/${clipId}`}>Edit scenes, long-form canvas & chapters</a>
+            <VoiceControls value={voiceSettings} onChange={setVoiceSettings} clipId={clipId} projectId={clip?.project_id} creationMode={clip?.creation_mode}/>
           <SocialOverlayControls value={engagement} onChange={setEngagement}/>
           <button className="saas-btn-primary w-full" onClick={async()=>{
             const res=await api.post(`/api/projects/${clip.project_id}/apply-overlays`,{watermark_config:watermark,engagement_config:engagement});

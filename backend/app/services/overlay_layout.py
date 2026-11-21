@@ -18,15 +18,16 @@ def rgba(value, opacity=1):
     rgb = ImageColor.getrgb(value)
     return (*rgb[:3], round(max(0, min(1, opacity))*255))
 
-def shaped_tile(text, size, color='#ffffff', max_width=900):
+def shaped_tile(text, size, color='#ffffff', max_width=900,font_choice='auto'):
     """Use the same HarfBuzz/FreeType renderer as multilingual captions."""
     text = str(text).strip()[:240]
     if not text:
         return Image.new('RGBA', (1, 1))
     preset = {'font_size': size, 'y_position': 80, 'text_color': rgba(color),
               'highlight_color': rgba(color), 'bg_color': (0,0,0,0)}
-    img = render_harfbuzz_caption_card([text], -1,
-        get_font_file_for_script(detect_script(text)), preset, video_w=8192, video_h=1024)
+    script=detect_script(text)
+    font=get_font_file_for_script(script if script!='latin' or font_choice not in ('noto_telugu','noto_devanagari') else 'telugu' if font_choice=='noto_telugu' else 'devanagari')
+    img = render_harfbuzz_caption_card([text], -1,font,preset,video_w=8192,video_h=1024)
     box = img.getbbox()
     if not box:
         return Image.new('RGBA', (1,1))
@@ -49,7 +50,7 @@ def watermark_tile(config, w=1080, h=1920):
         parts.append(logo)
     if kind in ('text','both') and config.get('text','').strip():
         size = max(16, round(w*float(config.get('scale',0.18))*0.23))
-        parts.append(shaped_tile(config['text'],size,config.get('color','#ffffff'),max_w-2*padding))
+        parts.append(shaped_tile(config['text'],size,config.get('color','#ffffff'),max_w-2*padding,config.get('font','auto')))
     if not parts:
         return None
     gap = padding if len(parts)>1 else 0

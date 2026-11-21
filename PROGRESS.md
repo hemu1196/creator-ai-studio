@@ -1,3 +1,49 @@
+# HemLLM V6 current acceptance checkpoint — 21 November 2026
+
+The V6 request supersedes earlier scope. Existing V4/V5 work was recovered from local `a426759` plus this session's uncommitted work; nothing was rebuilt from scratch. See the delivered report for the final local commit, exact changed-file manifest and final test logs.
+
+| Area | Current status |
+|---|---|
+| Five creation modes | Real local supplied-media acceptance passed separately |
+| Long→Long | Actual352.17s source, reordered/trimmed322.2s export, two real chapters, H264/AAC, tightly matched durations |
+| Long→Shorts | Two distinct actual82.47s/75.7s exports from92,681,127-byte source |
+| Short replacement | Actual15s output; decoded video frames identical with explicit supplied narration |
+| Script/Audio | Actual supplied10s narration + authorized visual; Short and widescreen format paths verified |
+| Voice library | Private multiple-profile/consent/challenge/review/revocation/deletion paths and security tests implemented |
+| AI cloning / Studio TTS | Actual Maya adapter only; unavailable/unverified without GPU service, owned sample, independent review and benchmarks |
+| Rights review | Declarations, private records/docs, risks, acknowledgement, case workflow/admin audit; no recognition scan or clearance claim |
+| Lifecycle | Confirmed scopes, active-job protection, expiry/history retention, account-erasure orchestration and cancellation tested locally |
+| Branding | HemLLM wordmark/hero/navigation/footer/metadata/favicon/social image; no forced video watermark |
+| Public deployment | Unchanged showcase; actual Vercel root/branch verified; no push/deploy/provisioning |
+| Remaining | Hosted DB/storage/auth/privacy/large transfers/Mac-off/mobile, Linux/GPU builds, model/mixed-speech/similarity quality, final legal/brand/takedown procedures |
+
+All test output uses isolated acceptance storage. The earlier V5 source path was no longer present at V6 test start; the currently available authorized source was hashed before/after and remained unchanged. No uploaded speaker was enrolled or cloned. The final report distinguishes tested source/render behavior from untested cloud/model integration. Earlier notes below are historical, not current readiness claims.
+
+---
+
+# V5 final-request audit — 21 November 2026
+
+| Area | Status and evidence |
+|---|---|
+| Existing V4 playback/upload/multilingual features | WORKING in local regression; preserved earlier verified fixes |
+| Long Video mode | WORKING existing pipeline; full regression includes pipeline tests |
+| Short-to-Short | WORKING actual15s H264 source + supplied narration, decoded frames identical in exact-stream mode |
+| Script/Audio | WORKING real10s supplied narration/image through Whisper + FFmpeg, H264/AAC outputs and ZIPs |
+| Multiple private voice profiles | WORKING UI/security paths; two real empty profiles created in isolated browser test |
+| Enrollment | IMPLEMENTED encryption, duration/quality/challenge checks + independent review; actual owned recording not supplied |
+| AI cloning/narrator | INCOMPLETE external verification; real Maya adapter only, no fallback audio; no GPU inference executed |
+| Telugu/Hindi/English synthesis | UNTESTED through deployed model; source-declared support only; flags disabled |
+| Voice similarity | UNTESTED; no measured score or verified personal clone |
+| Cloud deployment/public auth | UNTESTED externally; no resources created/push/redeploy; existing showcase unchanged |
+| Playback/export | WORKING Chrome actual3outputs, Safari Audio playback, editor seek, MP4 and ZIP browser downloads; two sources HEAD200/range206/invalid416 |
+| Security | WORKING unit checks for tenant isolation, explicit consent, expired challenges, revocation, encrypted storage and independent review; hosted two-account checks pending |
+| Full project expiration/history retention | MISSING beyond existing prefix cleanup; not claimed as24h/72h lifecycle |
+| Running-job cancellation / mobile / Linux GPU Docker | INCOMPLETE or UNTESTED; see runbook |
+
+Full tests/build and current commit are recorded in the delivered verification report. Latest manual guide supersedes older deployment assumptions below. No personal voice has been enrolled, verified or cloned by the agent. All acceptance media uses the existing authorized source as supplied narration, never as a cloning reference.
+
+---
+
 # Progress Report — Creator AI Studio V4 (Multilingual AI Upgrade)
 
 ## 1. Completed and Verified Functionality

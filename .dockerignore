@@ -7,3 +7,7 @@ screenshots
 .env
 **/.env*
 **/__pycache__
+
+private-data
+
+**/.next*

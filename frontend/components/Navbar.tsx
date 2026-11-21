@@ -27,8 +27,10 @@ export default function Navbar() {
     { href: "/studio/new", label: "Studio", icon: Video },
     { href: "/dashboard", label: "Projects", icon: FolderGit2 },
     { href: "/brand-kit", label: "Brand Kit", icon: Palette },
+    { href: "/copyright", label: "Rights", icon: ShieldCheck },
     { href: "/settings", label: "Settings", icon: Settings },
     { href: "/account", label: "Account", icon: ShieldCheck },
+    { href: "/voice-studio", label: "My AI Voices", icon: Activity },
   ];
 
   return (
@@ -41,17 +43,17 @@ export default function Navbar() {
               <Sparkles className="h-5 w-5 text-white" />
             </div>
             <div className="flex flex-col">
-              <span className="text-lg font-bold tracking-tight text-white leading-tight">
-                Creator<span className="gradient-text ml-0.5">Studio</span>
+              <span className="text-base font-bold tracking-tight text-white leading-tight">
+                HemLLM<span className="gradient-text ml-1">Creator Studio</span>
               </span>
               <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-400">
-                AI Video Engine
+                Your creative workspace
               </span>
             </div>
           </Link>
 
           {/* Center Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1.5 backdrop-blur-sm">
+          <nav className="hidden xl:flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1.5 backdrop-blur-sm">
             {navLinks.map((item) => {
               const Icon = item.icon;
               const isActive = pathname.startsWith(item.href);
@@ -59,7 +61,7 @@ export default function Navbar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-xs font-semibold no-underline transition-all ${
+                  className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-semibold no-underline transition-all ${
                     isActive
                       ? "bg-white/10 text-white shadow-sm"
                       : "text-gray-400 hover:bg-white/5 hover:text-gray-200"
@@ -98,14 +100,14 @@ export default function Navbar() {
               className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 px-4 py-2 text-xs font-bold text-white shadow-md shadow-indigo-500/25 hover:opacity-95 transition no-underline"
             >
               <Plus className="h-4 w-4" />
-              <span>Create Shorts</span>
+              <span>Create video</span>
             </Link>
 
             {/* Mobile Menu Button */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-gray-300 md:hidden hover:text-white"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-gray-300 xl:hidden hover:text-white"
               aria-label="Toggle Navigation Menu"
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -115,7 +117,7 @@ export default function Navbar() {
 
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
-          <div className="border-b border-white/10 bg-[#0c0e17] px-4 py-4 md:hidden space-y-2">
+          <div className="border-b border-white/10 bg-[#0c0e17] px-4 py-4 xl:hidden space-y-2">
             {navLinks.map((item) => {
               const Icon = item.icon;
               const isActive = pathname.startsWith(item.href);
@@ -142,7 +144,7 @@ export default function Navbar() {
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 py-2.5 text-xs font-bold text-white shadow-md no-underline"
               >
                 <Plus className="h-4 w-4" />
-                <span>Create Shorts Now</span>
+                <span>Create video Now</span>
               </Link>
             </div>
           </div>

@@ -10,18 +10,26 @@ from app.database import get_db
 from app.models import Project,ProcessingJob,UploadSession
 from app.config import VIDEOS_DIR,MAX_UPLOAD_SIZE_BYTES
 from app.security import cloud_mode,principal
+from app.rights_api import RightsDeclaration,declaration,record_declaration
+from app.voice_schemas import VoiceSettings,validate_settings
 from app.services import object_storage as storage
 
 router=APIRouter(prefix='/api')
 PART_SIZE=16*1024*1024
 
 class InitUpload(BaseModel):
+    rights:RightsDeclaration
+    branding:dict=Field(default_factory=dict)
+    voice_settings:VoiceSettings=Field(default_factory=VoiceSettings)
     filename:str=Field(max_length=240)
     size:int=Field(gt=0,le=MAX_UPLOAD_SIZE_BYTES)
     title:str=Field(default='My video',max_length=240)
     language:str=Field(default='auto',pattern='^(auto|en|te|hi)$')
     transcription_model:str=Field(default='base',pattern='^(tiny|base|small)$')
+    creation_mode:str=Field(default='long',pattern='^(long|short|longform)$')
     shorts_count:int=Field(default=5,ge=1,le=7)
+    min_duration:float=Field(default=75,ge=5,le=600)
+    max_duration:float=Field(default=90,ge=5,le=600)
 
 def require_cloud():
     if not cloud_mode():raise HTTPException(409,'Cloud uploads are unavailable in local mode.')
@@ -36,9 +44,14 @@ def upload_record(id,db):
 @router.post('/uploads/initialize')
 def initialize_upload(payload:InitUpload,db=Depends(get_db)):
     require_cloud()
+    declaration(payload.rights.model_dump())
+    if payload.max_duration<payload.min_duration:raise HTTPException(422,"Maximum clip duration must follow minimum duration.")
+    from app.branding_settings import validate_branding
+    payload.branding=validate_branding(payload.branding,db)
     ext=Path(payload.filename).suffix.lower()
     if ext not in {'.mp4','.mov','.mkv','.webm','.m4v'}:raise HTTPException(422,'Unsupported video format.')
     owner=db.info['owner_id']
+    validate_settings(payload.voice_settings,db,owner)
     if db.bind.dialect.name == 'postgresql':
         from sqlalchemy import text
         db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:owner))"), {'owner':owner})
@@ -91,8 +104,9 @@ def complete_upload(id:str,db=Depends(get_db)):
     import json
     settings=json.loads(record.settings_json)
     project=Project(id=record.project_id,title=settings['title'],source_filename=record.filename,source_path=record.local_path,
-        status='uploaded',progress=5,current_stage='Queued for cloud processing',language=settings['language'],
-        transcription_model=settings['transcription_model'],target_shorts_count=settings['shorts_count'])
+        branding_settings_json=json.dumps(settings.get('branding',{})),status='uploaded',creation_mode=settings.get('creation_mode','long'),progress=5,current_stage='Queued for cloud processing',language=settings['language'],
+        min_duration=settings.get('min_duration',75),max_duration=settings.get('max_duration',90),transcription_model=settings['transcription_model'],target_shorts_count=settings['shorts_count'],voice_settings_json=json.dumps(settings.get('voice_settings',{'mode':'original'})))
+    record_declaration(db,project,declaration(settings['rights']))
     db.add(project);record.status='completed';db.commit()
     from app.services.jobs import enqueue
     enqueue('project',project.id,db.info['owner_id'])
@@ -112,7 +126,7 @@ def my_jobs(db=Depends(get_db)):
 def account(db=Depends(get_db)):
     claims=principal.get() or {'sub':'local','email':'Local studio'}
     return {'user_id':claims['sub'],'email':claims['email'],'mode':'cloud' if cloud_mode() else 'local',
-        'storage_bytes':db.query(func.coalesce(func.sum(UploadSession.file_size),0)).filter(UploadSession.status=='completed').scalar(),
+        'storage_bytes':storage.usage(claims['sub']) if cloud_mode() else sum(p.stat().st_size for p in __import__('app.config',fromlist=['STORAGE_DIR']).STORAGE_DIR.rglob('*') if p.is_file()),
         'quota_bytes':int(os.getenv('USER_STORAGE_QUOTA_BYTES',str(10*1024**3)))}
 
 @router.get('/admin/status')
@@ -126,7 +140,8 @@ def admin_status(db=Depends(get_db)):
         return {'queued':global_db.query(ProcessingJob).filter(ProcessingJob.status=='queued').count(),
             'running':global_db.query(ProcessingJob).filter(ProcessingJob.status=='running').count(),
             'failed':global_db.query(ProcessingJob).filter(ProcessingJob.status=='failed').count(),
-            'users_with_projects':global_db.query(Project.owner_id).distinct().count()}
+            'users_with_projects':global_db.query(Project.owner_id).distinct().count(),
+            'disk_free_bytes':__import__('shutil').disk_usage(__import__('app.config',fromlist=['STORAGE_DIR']).STORAGE_DIR).free}
 
 
 @router.post('/projects/{project_id}/export-ticket')
@@ -150,5 +165,10 @@ def export_ticket(project_id:str,db=Depends(get_db)):
 def cancel_job(job_id:str,db=Depends(get_db)):
     job=db.query(ProcessingJob).filter(ProcessingJob.id==job_id).first()
     if not job:raise HTTPException(404,'Job not found.')
-    if job.status!='queued':raise HTTPException(409,'Only queued jobs can be cancelled safely at this stage.')
-    job.status='cancelled';db.commit();return {'status':'cancelled'}
+    if job.kind in ('voice_delete','media_delete','account_delete'):raise HTTPException(409,'Deletion jobs cannot be cancelled after their owner has confirmed removal.')
+    if job.status not in ('queued','running'):raise HTTPException(409,'This job is no longer cancellable.')
+    immediate=job.status=='queued';job.status='cancelled' if immediate else 'cancel_requested'
+    if immediate:
+        from app.services.processes import set_target_cancelled
+        set_target_cancelled(db,job)
+    db.commit();return {'status':job.status,'message':'Running model stages may finish before cooperative cancellation takes effect.'}

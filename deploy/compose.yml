@@ -4,7 +4,7 @@ services:
     env_file: .env.cloud
     restart: unless-stopped
     ports: ["127.0.0.1:8000:8000"]
-    volumes: ["media:/data"]
+    volumes: ["media:/data", "voices:/private-data"]
     mem_limit: 1g
     cpus: 0.75
     security_opt: ["no-new-privileges:true"]
@@ -13,12 +13,22 @@ services:
     env_file: .env.cloud
     command: ["python", "-m", "app.services.jobs"]
     restart: unless-stopped
-    volumes: ["media:/data", "models:/home/creator/.cache/whisper"]
+    volumes: ["media:/data", "models:/home/creator/.cache/whisper", "voices:/private-data"]
     mem_limit: 6g
     cpus: 3
     security_opt: ["no-new-privileges:true"]
     healthcheck:
       disable: true
+  cleanup:
+    build: ..
+    env_file: .env.cloud
+    command: ["python", "-m", "app.media_lifecycle"]
+    restart: unless-stopped
+    volumes: ["media:/data", "voices:/private-data"]
+    healthcheck:
+      disable: true
+
 volumes:
   media:
   models:
+  voices:

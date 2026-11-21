@@ -55,3 +55,5 @@ CairoSVG==2.9.1
 boto3==1.44.9
 PyJWT[crypto]==2.15.1
 psycopg[binary]==3.3.9
+
+cryptography==50.0.2

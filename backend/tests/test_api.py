@@ -20,6 +20,7 @@ def test_api_upload_video():
             "/api/upload",
             files={"file": ("test_podcast.mp4", f, "video/mp4")},
             data={
+                "rights_json": '{"category":"original","holder":"Synthetic fixture author","confirmed":true}',
                 "title": "API Test Project",
                 "template_name": "Podcast Shorts",
                 "target_shorts_count": "3",
@@ -100,6 +101,7 @@ def test_direct_upload_ticket_and_signed_upload():
             "/api/upload/signed",
             data={
                 "token": ticket_data["token"],
+                "rights_json": '{"category":"original","holder":"Synthetic fixture author","confirmed":true}',
                 "title": "Signed Upload 78MB Video",
                 "template_name": "Podcast Shorts",
                 "target_shorts_count": "2",

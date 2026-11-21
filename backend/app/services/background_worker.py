@@ -8,7 +8,7 @@ from typing import Optional, Dict, Any, List
 
 from sqlalchemy.orm import Session
 from app.config import (
-    AUDIO_DIR, THUMBNAILS_DIR, RENDERS_DIR, EXPORTS_DIR,
+    AUDIO_DIR, THUMBNAILS_DIR, RENDERS_DIR, EXPORTS_DIR, TEMP_DIR,
     DEFAULT_MIN_DURATION, DEFAULT_MAX_DURATION
 )
 from app.database import SessionLocal
@@ -35,6 +35,10 @@ def run_project_pipeline(project_id: str):
             logger.error(f"Project {project_id} not found.")
             return
 
+        if project.creation_mode in ("script", "audio"):
+            db.close()
+            from app.services.creation_worker import run_creation
+            return run_creation(project_id)
         project.status = "processing"
         project.progress = 10
         project.current_stage = "Analyzing Video Format"
@@ -51,13 +55,17 @@ def run_project_pipeline(project_id: str):
         project.width = meta["width"]
         project.height = meta["height"]
         project.fps = meta["fps"]
+        import os,math
+        if not math.isfinite(meta["duration"]) or meta["duration"]<=0 or meta["duration"]>int(os.getenv("SOURCE_MAX_SECONDS","7200")):raise ValueError("Source duration exceeds the configured processing limit or is invalid.")
+        if project.creation_mode == "short" and meta["duration"] > 180:
+            raise ValueError("Short-to-Short accepts videos up to 180 seconds.")
         project.progress = 25
         project.current_stage = "Extracting Audio"
         db.commit()
 
         # Stage B: Audio Extraction & Transcription
         audio_path = str(AUDIO_DIR / f"{project.id}.wav")
-        extract_audio(project.source_path, audio_path)
+        if meta["has_audio"]:extract_audio(project.source_path, audio_path)
 
         project.progress = 40
         project.current_stage = "Transcribing Speech with Local AI"
@@ -66,7 +74,13 @@ def run_project_pipeline(project_id: str):
         req_lang = getattr(project, "language", "auto") or "auto"
         model_size = getattr(project, "transcription_model", "base") or "base"
 
-        transcription_res = transcribe_audio(audio_path, language=req_lang, model_size=model_size)
+        if meta["has_audio"]:
+            transcription_res = transcribe_audio(audio_path, language=req_lang, model_size=model_size)
+        elif project.creation_mode in ("short","longform"):
+            transcription_res={"language":req_lang if req_lang!="auto" else "en","segments":[],"full_text":""}
+        else:raise ValueError("Highlight analysis requires an audio track.")
+        from app.services.processes import check_cancel
+        check_cancel()
         detected_lang = transcription_res.get("language", "en")
         project.detected_language = detected_lang
         
@@ -120,6 +134,9 @@ def run_project_pipeline(project_id: str):
                 "timing_end": default_brand.timing_end
             }
 
+        branding=json.loads(project.branding_settings_json or '{}')
+        if branding.get('watermark_config') is not None:
+            watermark_config=branding['watermark_config'];watermark_type=watermark_config['type']
         suggested_clips = detect_highlight_clips(
             segments=transcription_res.get("segments", []),
             video_duration=project.duration,
@@ -129,6 +146,9 @@ def run_project_pipeline(project_id: str):
             template_name=project.template_name or "Podcast Shorts",
             language=detected_lang
         )
+
+        if project.creation_mode in ("short", "longform"):
+            suggested_clips = [{"title": project.title, "description": "Full supplied Short; original visuals retained.", "hook": "", "start_time": 0, "end_time": project.duration, "duration": project.duration, "score": 0, "reasoning": "Creator selected Short-to-Short.", "language": detected_lang}]
 
         # Stage E: Generate thumbnails and persist Clips
         project.progress = 85
@@ -154,17 +174,21 @@ def run_project_pipeline(project_id: str):
                 reasoning=c_data["reasoning"],
                 status="suggested",
                 language=c_data.get("language", detected_lang),
-                framing_style="center",
-                caption_preset="Modern Pop",
+                caption_preset=branding.get("caption_preset") or "Modern Pop",
                 watermark_type=watermark_type,
                 watermark_config_json=json.dumps(watermark_config) if watermark_config else None,
-                engagement_config_json=json.dumps(default_brand.engagement_config) if default_brand else None,
+                engagement_config_json=json.dumps(branding.get("engagement_config") or default_brand.engagement_config) if branding.get("engagement_config") or default_brand else None,
+                framing_style="preserve" if project.creation_mode in ("short","longform") else "center",
+                voice_settings_json=project.voice_settings_json,
+                edit_settings_json=json.dumps({"scenes":[{"start":0,"end":project.duration}],"aspect":"original","resolution":"original"}) if project.creation_mode=="longform" else None,
                 thumbnail_path=thumb_path,
                 render_resolution="1080p"
             )
             clip.owner_id = project.owner_id
             db.add(clip)
 
+        from datetime import datetime
+        project.completed_at=datetime.utcnow()
         project.status = "completed"
         project.progress = 100
         project.current_stage = "Ready for Customization & Export"
@@ -173,7 +197,8 @@ def run_project_pipeline(project_id: str):
             from app.services.object_storage import publish
             for clip in project.clips:
                 if clip.thumbnail_path: publish(clip.thumbnail_path, project.owner_id, "image/jpeg")
-                dispatch_clip_render(clip.id)
+                if not project.rights_required and clip.voice_settings.get("mode", "original") == "original":
+                    dispatch_clip_render(clip.id)
 
     except Exception as e:
         logger.error(f"Error processing project {project_id}: {e}\n{traceback.format_exc()}")
@@ -200,10 +225,12 @@ def run_clip_render(clip_id: str):
             return
 
         clip.status = "rendering"
+        clip.error_message = None
         db.commit()
 
         project = clip.project
-        output_mp4 = str(RENDERS_DIR / f"{clip.id}.mp4")
+        import uuid
+        output_mp4 = str(RENDERS_DIR / f"{clip.id}_{uuid.uuid4().hex}.mp4")
 
         from app.security import cloud_mode
         if cloud_mode():
@@ -228,24 +255,65 @@ def run_clip_render(clip_id: str):
         if cloud_mode() and wm_config and wm_config.get("logo_path"):
             ensure_local(wm_config["logo_path"], project.owner_id)
 
-        render_vertical_clip(
-            source_path=project.source_path,
-            output_path=output_mp4,
-            start_time=clip.start_time,
-            duration=clip.duration,
-            framing_style=clip.framing_style or "center",
-            caption_preset=clip.caption_preset or "Modern Pop",
-            segments=segments,
-            watermark_config=wm_config,
-            engagement_config=clip.engagement_config,
-            resolution=clip.render_resolution or "1080p",
-            fps=30
-        )
+        from app.services.narration_render import prepare_narration, remux_visual_stream
+        audio_override = None
+        timeline_work = None
+        render_source = project.source_path
+        render_start = clip.start_time
+        output_size = None
+        timeline_config = None
+        try:
+            if clip.edit_settings_json:
+                import tempfile
+                from app.timeline import build_timeline
+                timeline_work=tempfile.TemporaryDirectory(dir=TEMP_DIR)
+                render_source,segments,timeline_config,output_size,_=build_timeline(clip,db,timeline_work.name)
+                render_start=0
+            audio_override, replacement_segments, synthetic_audio = prepare_narration(clip, db)
+            if replacement_segments is not None:
+                segments = replacement_segments
+            if timeline_config and timeline_config.music_asset_id:
+                from app.timeline import mix_music
+                from app.v6_models import RightsAsset
+                music=db.get(RightsAsset,timeline_config.music_asset_id)
+                if cloud_mode():ensure_local(music.media_path,project.owner_id)
+                mixed=str(Path(timeline_work.name)/'mixed.wav')
+                prior_audio=audio_override
+                audio_override=mix_music(audio_override or render_source,music.media_path,mixed,clip.duration,timeline_config.music_volume)
+                if prior_audio:Path(prior_audio).unlink(missing_ok=True)
+            if project.creation_mode == "short" and not clip.edit_settings_json and clip.voice_settings.get("preserve_video"):
+                metadata = ffprobe_metadata(project.source_path)
+                if metadata["video_codec"] != "h264" or metadata.get("pix_fmt") != "yuv420p" or clip.start_time > 0.001 or abs(clip.duration-project.duration) > 0.05:
+                    raise ValueError("Exact visual-stream mode requires the full H.264 yuv420p source Short. Disable it to trim or convert the video.")
+                remux_visual_stream(project.source_path, output_mp4, audio_override, clip.start_time, clip.duration, synthetic_audio)
+            else:
+                render_vertical_clip(
+                    source_path=render_source, output_path=output_mp4,
+                    start_time=render_start, duration=clip.duration,
+                    framing_style=clip.framing_style or "center", caption_preset=clip.caption_preset or "Modern Pop",
+                    segments=segments, watermark_config=wm_config, engagement_config={**clip.engagement_config,**({"timing_start":timeline_config.engagement_start,"timing_end":timeline_config.engagement_end} if timeline_config else {})},
+                    resolution=clip.render_resolution or "1080p", fps=30,
+                    audio_override=audio_override, preserve_visuals=clip.framing_style == "preserve" and not output_size, synthetic_audio=synthetic_audio, output_size=output_size,caption_style=clip.caption_style)
+        finally:
+            if audio_override:
+                Path(audio_override).unlink(missing_ok=True)
+            if timeline_work:timeline_work.cleanup()
 
+        if timeline_config and timeline_config.chapters:
+            from app.timeline import apply_chapters
+            apply_chapters(output_mp4,timeline_config.chapters,clip.duration)
+        if clip.voice_settings.get("mode") == "cloned":
+            from app.services.voice_worker import valid_profile
+            db.expire_all()
+            valid_profile(db, clip.voice_settings.get("profile_id"), clip.owner_id or "local-owner")
+        from app.services.processes import check_cancel
+        check_cancel()
         if cloud_mode():
             from app.services.object_storage import publish
             publish(output_mp4, project.owner_id, "video/mp4")
         clip.status = "rendered"
+        from datetime import datetime
+        project.completed_at=datetime.utcnow();project.exports_deleted_at=None;project.media_state="available"
         clip.rendered_video_path = output_mp4
         db.commit()
 
@@ -255,6 +323,7 @@ def run_clip_render(clip_id: str):
             c = db.query(Clip).filter(Clip.id == clip_id).first()
             if c:
                 c.status = "failed"
+                c.error_message = str(e)[:1000]
                 db.commit()
         except Exception:
             pass
@@ -269,7 +338,8 @@ def dispatch_project_pipeline(project_id: str):
             project = db.get(Project, project_id)
             enqueue("project", project_id, project.owner_id if project else None)
     else:
-        executor.submit(run_project_pipeline, project_id)
+        from app.services.jobs import schedule_local
+        schedule_local("project",project_id)
 
 def dispatch_clip_render(clip_id: str):
     from app.security import cloud_mode
@@ -279,4 +349,5 @@ def dispatch_clip_render(clip_id: str):
             clip = db.get(Clip, clip_id)
             enqueue("render", clip_id, clip.owner_id if clip else None)
     else:
-        executor.submit(run_clip_render, clip_id)
+        from app.services.jobs import schedule_local
+        schedule_local("render",clip_id)
