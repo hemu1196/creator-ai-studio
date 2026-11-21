@@ -44,3 +44,6 @@ next-env.d.ts
 .next-validation/
 
 .next-voice/
+
+# Publish only the safe local template, never actual environment files.
+!.env.example
