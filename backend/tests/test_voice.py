@@ -3,7 +3,7 @@ import json
 from datetime import datetime,timedelta
 from pathlib import Path
 import pytest
-from test_cloud_security import cloud_client
+from test_cloud_security import cloud_client,asset_form
 from app.voice_models import VoiceProfile,NarrationAsset
 
 
@@ -25,15 +25,15 @@ def test_multiple_private_profiles_and_cross_account_denial(cloud_client,monkeyp
  assert client.post('/api/narrations',headers=alice,json={'profile_id':first['id'],'text':'not independently verified','language':'en'}).status_code==403
 
 
-def test_consent_and_expired_challenge_fail_closed(cloud_client):
+def test_consent_and_expired_challenge_fail_closed(cloud_client,asset_form):
  client,bearer,factory=cloud_client;headers=bearer('alice')
  profile=client.post('/api/voices',headers=headers,json={'name':'Consent Test'}).json()
  path='/api/voices/'+profile['id']+'/recordings'
  files={'reference':('sample.wav',b'RIFF','audio/wav'),'challenge':('challenge.wav',b'RIFF','audio/wav')}
- assert client.post(path,headers=headers,files=files,data={'consent':'false','consent_version':'owned-voice-v1'}).status_code==422
+ assert client.post(path,headers=headers,json=asset_form(path,{'reference':('sample.wav',b'RIFF'),'challenge':('challenge.wav',b'RIFF')},{'consent':'false','consent_version':'owned-voice-v1'})).status_code==422
  with factory() as db:
   p=db.get(VoiceProfile,profile['id']);p.challenge_expires=datetime.utcnow()-timedelta(seconds=1);db.commit()
- assert client.post(path,headers=headers,files=files,data={'consent':'true','consent_version':'owned-voice-v1'}).status_code==410
+ assert client.post(path,headers=headers,json=asset_form(path,{'reference':('sample.wav',b'RIFF'),'challenge':('challenge.wav',b'RIFF')},{'consent':'true','consent_version':'owned-voice-v1'})).status_code==410
  with factory() as db:
   assert db.get(VoiceProfile,profile['id']).reference_path is None
 

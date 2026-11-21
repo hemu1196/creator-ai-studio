@@ -91,3 +91,42 @@ def test_worker_crash_lease_recovery(monkeypatch,tmp_path):
  assert jobs.claim('worker-three') is None
  with factory() as db:assert db.get(ProcessingJob,id).status=='failed'
  engine.dispose()
+
+@pytest.fixture
+def asset_form(cloud_client,monkeypatch,tmp_path):
+ """Real ticket claims/decryption/handlers, with object bytes substituted for offline tests."""
+ import base64,json,uuid,shutil
+ from pathlib import Path
+ from cryptography.fernet import Fernet
+ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+ from app import asset_uploads
+ from app.models import UploadSession
+ from app.services import object_storage,private_voice_storage
+ _,_,factory=cloud_client
+ monkeypatch.setattr(asset_uploads,'SessionLocal',factory)
+ monkeypatch.setattr(private_voice_storage,'PRIVATE_DIR',tmp_path/'private')
+ monkeypatch.setenv('VOICE_ENCRYPTION_KEY',Fernet.generate_key().decode());private_voice_storage.cipher.cache_clear()
+ objects={};deleted=[]
+ def download(path,owner):
+  p=Path(path);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(objects[str(path)]);return str(p)
+ monkeypatch.setattr(object_storage,'ensure_local',download)
+ monkeypatch.setattr(object_storage,'delete_key',lambda key,voice=False:deleted.append(key))
+ monkeypatch.setattr(object_storage,'publish',lambda *a,**k:None)
+ monkeypatch.setattr(object_storage,'signed_get',lambda *a,**k:'https://storage.example.test/private-ticket')
+ def form(target,files,fields=None,owner='alice'):
+  ids={}
+  for field,(filename,data) in files.items():
+   id=str(uuid.uuid4());_,private=asset_uploads.spec(target,field)
+   meta={'asset_form':True,'target':target,'field':field,'filename':filename,'content_type':'application/octet-stream','private':private}
+   if private:
+    key=AESGCM.generate_key(bit_length=256);nonce=__import__('os').urandom(12)
+    data=AESGCM(key).encrypt(nonce,data,None)
+    meta.update(wrapped_key=private_voice_storage.cipher().encrypt(key).decode(),nonce=base64.b64encode(nonce).decode())
+   path=str(tmp_path/'staging'/id);objects[path]=data
+   with factory() as db:
+    db.add(UploadSession(id=id,owner_id=owner,project_id=id,filename=filename,file_size=len(data),object_key='users/'+owner+'/temp/'+id,upload_id=id,local_path=path,settings_json=json.dumps(meta),status='ready',expires_at=datetime.utcnow()+timedelta(hours=1)));db.commit()
+   ids[field]=id
+  return {'_asset_form':{'fields':fields or {},'files':ids}}
+ form.objects=objects;form.deleted=deleted
+ try:yield form
+ finally:private_voice_storage.cipher.cache_clear()

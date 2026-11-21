@@ -17,7 +17,7 @@ def media_client():
     engine = create_engine('sqlite://', connect_args={'check_same_thread': False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine)()
-    source = Path('/Users/hemachandra/creator/storage/test_fixtures/sample_podcast.mp4')
+    source = Path(Path(__file__).resolve().parents[2]/"storage/test_fixtures/sample_podcast.mp4")
     import shutil
     local = STORAGE_DIR / 'videos' / 'media-fixture.mp4'
     shutil.copyfile(source, local)

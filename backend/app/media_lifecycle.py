@@ -12,6 +12,7 @@ from app.security import cloud_mode
 from app.voice_api import owner
 router=APIRouter(prefix='/api')
 lock=threading.RLock()
+_last_orphan_multipart=0
 
 def active(db,p):
     targets=[p.id]+[c.id for c in p.clips]+[a.id for a in db.query(NarrationAsset).filter(NarrationAsset.project_id==p.id)]
@@ -35,17 +36,16 @@ def request_deletion(db,p,scope,reason='deleted'):
 def _remove(path,p):
     target=Path(path).resolve();target.relative_to(STORAGE_DIR.resolve())
     if cloud_mode():
-        from app.services.object_storage import client,bucket,object_key
-        client().delete_object(Bucket=bucket(),Key=object_key(target,p.owner_id))
+        from app.services.object_storage import delete_key,object_key
+        delete_key(object_key(target,p.owner_id))
     target.unlink(missing_ok=True)
 
 def matching_paths(directory,prefix,p):
     paths=set(str(path) for path in directory.glob(prefix+'*') if path.is_file())
     if cloud_mode():
-        from app.services.object_storage import client,bucket
+        from app.services.object_storage import objects
         keyprefix=f'users/{p.owner_id}/{directory.relative_to(STORAGE_DIR).as_posix()}/{prefix}'
-        for page in client().get_paginator('list_objects_v2').paginate(Bucket=bucket(),Prefix=keyprefix):
-            for item in page.get('Contents',[]):paths.add(str(STORAGE_DIR/Path(item['Key']).relative_to('users/'+p.owner_id)))
+        for item in objects(keyprefix):paths.add(str(STORAGE_DIR/Path(item['Key']).relative_to('users/'+p.owner_id)))
     return paths
 
 def run_delete(id):
@@ -127,23 +127,48 @@ def retain(id:str,payload:dict,db=Depends(get_db)):
     p.retain_until=datetime.utcnow()+timedelta(days=days);db.commit();return {'retain_until':p.retain_until}
 
 def sweep():
+    global _last_orphan_multipart
     from app.services.private_voice_storage import cleanup_workspaces
     cleanup_workspaces()
+    if cloud_mode():
+        from app.services.object_storage import cleanup_expired_uploads
+        with SessionLocal() as upload_db:
+            cleanup_expired_uploads(upload_db)
+            from app.services.orphan_cleanup import cleanup_orphan_multipart
+            import time
+            if time.time()-_last_orphan_multipart>=int(os.getenv('ORPHAN_MULTIPART_SWEEP_SECONDS','3600')):
+                cleanup_orphan_multipart(upload_db);_last_orphan_multipart=time.time()
     now=datetime.utcnow()
     with SessionLocal() as db:
-        for p in db.query(Project).filter(Project.completed_at.is_not(None)).all() if os.getenv('MEDIA_EXPIRATION_ENABLED','true' if cloud_mode() else 'false')=='true' else []:
+        for p in db.query(Project).filter((Project.completed_at.is_not(None)) | Project.status.in_(['failed','cancelled'])).all() if os.getenv('MEDIA_EXPIRATION_ENABLED','true' if cloud_mode() else 'false')=='true' else []:
             if p.deletion_pending or (p.retain_until and p.retain_until>now) or active(db,p):continue
-            age=(now-p.completed_at).total_seconds()/3600
+            age=(now-(p.completed_at or p.updated_at or p.created_at)).total_seconds()/3600
+            failed_scope='all' if p.status in ('failed','cancelled') and age>=float(os.getenv('FAILED_RETENTION_HOURS','72')) and not p.source_deleted_at else None
             scope='all' if age>=float(os.getenv('GENERATED_RETENTION_HOURS','72')) and not p.exports_deleted_at else 'original' if age>=float(os.getenv('ORIGINAL_RETENTION_HOURS','24')) and not p.source_deleted_at else None
+            if p.status in ('failed','cancelled'):scope=failed_scope
             if scope:
                 try:id=request_deletion(db,p,scope,'expired')
                 except HTTPException:continue
                 run_delete(id)
         pending=[r.id for r in db.query(MediaDeletion).filter(MediaDeletion.status=='pending').all()]
     for id in pending:run_delete(id)
+    from app.services.orphan_cleanup import cleanup_orphans
+    from app.services.resource_monitor import write_signal
+    import time
+    with SessionLocal() as orphan_db:
+        removed=cleanup_orphans(orphan_db) if cloud_mode() and os.getenv('ORPHAN_CLEANUP_ENABLED','true')=='true' else 0
+        failures=orphan_db.query(MediaDeletion).filter(MediaDeletion.status=='pending',MediaDeletion.error.is_not(None)).count()
+    write_signal('cleanup-status.json',{'at':time.time(),'ok':failures==0,'orphans_removed':removed,'deletion_errors':failures})
 
 def main():
     import time
     from app.main import app
-    while True:sweep();time.sleep(60)
+    from app.services.resource_monitor import write_signal
+    import logging
+    while True:
+        try:sweep()
+        except Exception as exc:
+            write_signal('cleanup-status.json',{'at':time.time(),'ok':False})
+            logging.getLogger(__name__).error('Cleanup failed (%s); retrying.',type(exc).__name__)
+        time.sleep(60)
 if __name__=='__main__':main()

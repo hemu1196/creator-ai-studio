@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import STORAGE_DIR
-from app.database import engine, Base, run_db_migrations
+from app.database import prepare_database
 from app.api import router
 from app.cloud_api import router as cloud_router
 from app.voice_api import router as voice_router
@@ -16,26 +16,36 @@ from app.rights_api import router as rights_router
 from app.timeline import router as timeline_router
 import os
 
-# Refuse an unsafe/incomplete public configuration rather than exposing local mode.
-if cloud_mode():
-    required = ["DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY", "CREATOR_STUDIO_SECRET", "S3_ENDPOINT_URL", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "CREATOR_ALLOWED_ORIGINS"]
-    missing = [name for name in required if not os.getenv(name)]
-    if not os.getenv("DATABASE_URL", "").startswith("postgresql"):
-        missing.append("PostgreSQL DATABASE_URL")
-    for name in ("SUPABASE_URL", "S3_ENDPOINT_URL"):
-        if not os.getenv(name, "").startswith("https://"):
-            missing.append(name + " must use HTTPS")
-    if missing or len(os.getenv("CREATOR_STUDIO_SECRET", "")) < 32:
-        raise RuntimeError("Cloud configuration is incomplete: " + ", ".join(missing))
+from app.cloud_config import validate_cloud_config
+validate_cloud_config()
 
 # Create DB tables & run safe column migrations
-Base.metadata.create_all(bind=engine)
-run_db_migrations()
+prepare_database()
+
+from contextlib import asynccontextmanager
+import asyncio
+
+@asynccontextmanager
+async def lifespan(app):
+    async def recover():
+        while True:
+            if not cloud_mode():
+                from app.services.jobs import recover_local_jobs
+                await asyncio.to_thread(recover_local_jobs)
+            await asyncio.sleep(30)
+    task=asyncio.create_task(recover()) if not cloud_mode() else None
+    try:yield
+    finally:
+        if task:
+            task.cancel()
+            try:await task
+            except asyncio.CancelledError:pass
 
 app = FastAPI(
+    lifespan=lifespan,
     title="Creator AI Studio API",
     description="High-performance local AI video clipping, captioning, and branding platform",
-    version="2.0.0"
+    version="6.0.0"
 )
 
 app.middleware("http")(authenticate_request)
@@ -43,7 +53,7 @@ app.middleware("http")(authenticate_request)
 # CORS configuration for frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[x.strip() for x in os.getenv("CREATOR_ALLOWED_ORIGINS", "http://localhost:3000").split(",")] if cloud_mode() else ["*"],
+    allow_origins=[x.strip() for x in os.getenv("CREATOR_ALLOWED_ORIGINS", "http://localhost:3000").split(",")] if cloud_mode() else [x.strip() for x in os.getenv("CREATOR_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -56,6 +66,8 @@ if not cloud_mode():
 # Include API endpoints
 app.include_router(router)
 app.include_router(cloud_router)
+from app.asset_uploads import router as asset_router
+app.include_router(asset_router)
 app.include_router(voice_router)
 app.include_router(creation_router)
 app.include_router(rights_router)
@@ -70,3 +82,23 @@ def health_check():
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True)
+
+
+@app.get('/api/ready')
+def readiness():
+    from fastapi.responses import JSONResponse
+    from app.services.resource_monitor import snapshot
+    from app.database import engine
+    from sqlalchemy import text
+    checks={'database':False,'disk':False,'worker':not cloud_mode(),'cleanup':not cloud_mode()}
+    try:
+        with engine.connect() as conn:checks['database']=conn.execute(text('SELECT 1')).scalar()==1
+        state=snapshot();checks['disk']=state['disk_ready']
+        if cloud_mode():
+            checks['worker']=state['live_workers']>0
+            checks['cleanup']=state['cleanup_last_ok'] and state['cleanup_age_seconds'] is not None and state['cleanup_age_seconds']<180
+    except Exception:pass
+    return JSONResponse({'status':'ready' if all(checks.values()) else 'not_ready','checks':checks},status_code=200 if all(checks.values()) else 503)
+
+from app.local_api import router as local_router
+app.include_router(local_router)

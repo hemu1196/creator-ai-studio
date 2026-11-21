@@ -48,7 +48,29 @@ def verify_access(token):
 
 async def authenticate_request(request, call_next):
     from starlette.responses import JSONResponse
-    if not cloud_mode() or request.method == 'OPTIONS' or request.url.path in {'/health','/api/health'}:
+    if not cloud_mode():
+        # Single-user mode must not be exposed via DNS rebinding or cross-site requests.
+        host=request.url.hostname
+        local_hosts={'localhost','127.0.0.1','::1'}
+        if os.getenv('PYTEST_CURRENT_TEST'):local_hosts.add('testserver')
+        if host not in local_hosts:
+            return JSONResponse({'detail':'Local Mode accepts loopback hosts only.'},status_code=403)
+        origin=request.headers.get('origin')
+        allowed={x.strip() for x in os.getenv('CREATOR_ALLOWED_ORIGINS','http://localhost:3000,http://127.0.0.1:3000').split(',')}
+        if origin and origin not in allowed:
+            return JSONResponse({'detail':'This origin cannot access the local studio.'},status_code=403)
+        if request.headers.get('sec-fetch-site')=='cross-site':
+            return JSONResponse({'detail':'Cross-site access is disabled in Local Mode.'},status_code=403)
+        if request.method in {'POST','PUT','PATCH'}:
+            try:
+                length=int(request.headers.get('content-length','0'))
+                from app.config import MAX_UPLOAD_SIZE_BYTES
+                if length>MAX_UPLOAD_SIZE_BYTES+1024**2:return JSONResponse({'detail':'Upload exceeds the configured local size limit.'},status_code=413)
+                from app.services.local_storage import require_space
+                require_space(length*2)
+            except ValueError as exc:return JSONResponse({'detail':str(exc)},status_code=507)
+        return await call_next(request)
+    if request.method == 'OPTIONS'  or request.url.path in {'/health','/api/health','/api/ready'}:
         return await call_next(request)
     if request.url.path.startswith('/storage'):
         return JSONResponse({'detail':'Private media requires authorized object-storage access.'},status_code=404)
@@ -67,6 +89,12 @@ async def authenticate_request(request, call_next):
         # Reject legacy multipart bodies before FastAPI spools files to disk.
         if request.method == 'POST' and (request.url.path in {'/api/upload','/api/upload/signed','/api/upload/direct-ticket'} or request.url.path.startswith('/api/import/')):
             return JSONResponse({'detail':'Use direct private cloud uploads.'},status_code=409)
+        if request.method in ('POST','PATCH','PUT') and request.headers.get('content-type','').startswith('multipart/form-data'):
+            return JSONResponse({'detail':'Upload file bytes directly to private storage, then submit asset tickets.'},status_code=409)
+        try:
+            if int(request.headers.get('content-length','0'))>1024**2:
+                return JSONResponse({'detail':'API metadata exceeds its size limit. Use direct storage uploads.'},status_code=413)
+        except ValueError:return JSONResponse({'detail':'Invalid content length.'},status_code=400)
         context_token=principal.set(claims)
         try:
             return await call_next(request)

@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:transport": "node --test tests/cloud-upload.test.cjs",
+    "test": "npm run test:transport"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",

@@ -19,8 +19,8 @@ from app.services.ai_highlighter import (
     detect_highlight_clips, score_hook, score_coherence
 )
 
-FIXTURE_VIDEO = "/Users/hemachandra/creator/storage/test_fixtures/sample_podcast.mp4"
-OUTPUT_DIR = Path("/Users/hemachandra/creator/storage/test_output")
+FIXTURE_VIDEO = str(Path(__file__).resolve().parents[2]/"storage/test_fixtures/sample_podcast.mp4")
+OUTPUT_DIR = Path(os.environ["CREATOR_STUDIO_STORAGE_DIR"]+"/test_output")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 def test_metadata_extraction():

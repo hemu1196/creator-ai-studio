@@ -31,3 +31,42 @@ export async function uploadCloudVideo(file:File,settings:Record<string,unknown>
   onProgress(100);localStorage.removeItem(key);return complete.data;
  }catch(error){if(signal.aborted){await api.delete(`/api/uploads/${id}`);localStorage.removeItem(key);}throw error;}
 }
+
+
+/** Small metadata requests stay on the application API; file bytes go only to private S3. */
+export async function uploadCloudForm(target:string,form:FormData,signal:AbortSignal,onProgress?:(percent:number)=>void){
+ const fields:Record<string,string>={},files:Record<string,string>={},created:string[]=[];
+ const base64=(bytes:Uint8Array)=>btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
+ try{
+  for(const [field,value] of form.entries()){
+   if(typeof value==='string'){fields[field]=value;continue;}
+   let blob:Blob=value;let encryption:Record<string,string>={};
+   if(/^\/api\/voices\/[^/]+\/recordings$/.test(target)){
+    const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt']);
+    const nonce=crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce},key,await value.arrayBuffer());
+    blob=new Blob([ciphertext],{type:'application/octet-stream'});
+    encryption={key:base64(new Uint8Array(await crypto.subtle.exportKey('raw',key))),nonce:base64(nonce)};
+   }
+   const start=await api.post('/api/assets/initialize',{target,field,filename:value.name,size:blob.size,content_type:value.type||'application/octet-stream',consent:form.get('consent')==='true',consent_version:String(form.get('consent_version')||''),...encryption});
+   if(!start.ok)throw new Error(start.error||'Could not start asset upload.');
+   const session=start.data;created.push(session.id);
+   for(let part=1;part<=session.parts;part++){
+    const chunk=blob.slice((part-1)*session.part_size,Math.min(blob.size,part*session.part_size));
+    let uploaded=false;
+    for(let attempt=0;attempt<3;attempt++){
+     if(signal.aborted)throw new DOMException('Upload cancelled','AbortError');
+     const signed=await api.get(`/api/uploads/${session.id}/parts/${part}`);
+     if(!signed.ok)throw new Error(signed.error||'Could not authorize upload part.');
+     try{await putPart(signed.data.url,chunk,signal,loaded=>onProgress?.(Math.floor(((part-1)*session.part_size+loaded)/blob.size*99)));uploaded=true;break;}
+     catch(error){if(signal.aborted||attempt===2)throw error;}
+    }
+    if(!uploaded)throw new Error('Asset upload incomplete.');
+   }
+   const complete=await api.post(`/api/uploads/${session.id}/complete`);
+   if(!complete.ok)throw new Error(complete.error||'Could not finish asset upload.');
+   files[field]=session.id;
+  }
+  return {payload:{_asset_form:{fields,files}},cleanup:async()=>{await Promise.allSettled(created.map(id=>api.delete(`/api/assets/${id}`)));}};
+ }catch(error){await Promise.allSettled(created.map(id=>api.delete(`/api/assets/${id}`)));throw error;}
+}

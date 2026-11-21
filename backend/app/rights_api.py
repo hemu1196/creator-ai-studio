@@ -1,3 +1,4 @@
+from app.asset_uploads import AssetFormRoute
 """Rights information and risk review, never an automated clearance certificate."""
 import hashlib,json,os,uuid
 from datetime import datetime
@@ -12,7 +13,7 @@ from app.voice_api import owner
 from app.security import cloud_mode
 from app.config import STORAGE_DIR
 
-router=APIRouter(prefix='/api')
+router=APIRouter(prefix='/api',route_class=AssetFormRoute)
 CATEGORIES=Literal['original','licensed_video','licensed_audio','public_domain','documented_permission']
 class RightsDeclaration(BaseModel):
     model_config=ConfigDict(extra='forbid')

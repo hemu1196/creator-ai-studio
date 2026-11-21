@@ -2,7 +2,7 @@ import os
 import subprocess
 from pathlib import Path
 
-FIXTURE_DIR = Path("/Users/hemachandra/creator/storage/test_fixtures")
+FIXTURE_DIR = Path(__file__).resolve().parent
 FIXTURE_DIR.mkdir(parents=True, exist_ok=True)
 
 CHAPTERS = [

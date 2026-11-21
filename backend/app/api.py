@@ -1,3 +1,4 @@
+from app.asset_uploads import AssetFormRoute
 import hashlib
 import hmac
 import json
@@ -33,7 +34,7 @@ from app.services.url_importer import (
     validate_remote_url, fetch_youtube_oembed, download_authorized_media_url
 )
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api",route_class=AssetFormRoute)
 
 SECRET_UPLOAD_KEY = os.environ.get("CREATOR_STUDIO_SECRET", "creator-studio-secure-token-2026")
 UPLOAD_RATE_LIMITS: dict = {}
@@ -75,7 +76,8 @@ def verify_ticket_token(token: str) -> str:
 
 @router.get("/health")
 def engine_health():
-    return {"status": "healthy", "service": "creator-ai-studio"}
+    from app.security import cloud_mode
+    return {"status": "healthy", "service": "creator-ai-studio", "mode": "cloud" if cloud_mode() else "local"}
 
 def validated_upload_voice(raw, db):
     from app.voice_schemas import VoiceSettings, validate_settings
@@ -914,8 +916,8 @@ def apply_brand_kit_to_project(
 def get_system_settings(db: Session = Depends(get_db)):
     """Returns local system settings and multilingual AI capabilities."""
     return {
-        "platform": "Creator AI Studio V4",
-        "transcription_engine": "Whisper Multilingual Local (Apple Silicon / Metal)",
+        "platform": "HemLLM Creator AI Studio V6",
+        "transcription_engine": "Whisper Multilingual Local (CPU; CUDA if available)",
         "models_available": ["tiny", "base", "small"],
         "default_model": "base",
         "supported_languages": [
@@ -928,6 +930,6 @@ def get_system_settings(db: Session = Depends(get_db)):
         "video_codec": "H.264 (libx264)",
         "audio_codec": "AAC",
         "default_export_resolution": "1080x1920 (9:16)",
-        "hardware_acceleration": "Apple Videotoolbox / ARM NEON",
+        "hardware_acceleration": "CPU libx264",
         "storage_root": str(STORAGE_DIR)
     }

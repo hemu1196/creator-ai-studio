@@ -1,3 +1,4 @@
+from app.asset_uploads import AssetFormRoute
 from app.services.private_voice_storage import private_workspace
 import os,json,secrets,hashlib,tempfile,uuid
 from pathlib import Path
@@ -12,7 +13,7 @@ from app.models import Clip,Project
 from app.services.voice_synthesis import capabilities,NAMED_NARRATORS
 from app.services.private_voice_storage import PRIVATE_DIR,store
 
-router=APIRouter(prefix='/api')
+router=APIRouter(prefix='/api',route_class=AssetFormRoute)
 CONSENT_VERSION='owned-voice-v1'
 CONSENT_TEXT='I am the speaker. I authorize private voice cloning, storage, synthesis and a human ownership review of my recordings. I understand generated speech is synthetic and I may revoke consent or delete this voice.'
 WORDS=('silver','river','garden','morning','paper','window','gentle','planet','yellow','forest','quiet','summer','circle','water','open','little')

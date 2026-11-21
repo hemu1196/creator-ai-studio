@@ -1,3 +1,4 @@
+from app.asset_uploads import AssetFormRoute
 import json,uuid,os
 from datetime import datetime,timedelta
 from starlette.concurrency import run_in_threadpool
@@ -11,7 +12,7 @@ from app.services.voice_synthesis import capabilities,NAMED_NARRATORS
 from app.config import VIDEOS_DIR,AUDIO_DIR
 from app.security import cloud_mode
 
-router=APIRouter(prefix='/api')
+router=APIRouter(prefix='/api',route_class=AssetFormRoute)
 
 @router.post('/creations')
 async def create_from_assets(mode:str=Form(...),title:str=Form('My Short'),language:str=Form('auto'),visual:UploadFile=File(...),audio:UploadFile|None=File(None),script:str=Form(''),voice_mode:str=Form('uploaded'),profile_id:str=Form(''),narrator:str=Form(''),replacement_confirmed:bool=Form(False),rights_json:str=Form('{}'),format:str=Form('short'),db=Depends(get_db)):

@@ -85,12 +85,12 @@ export default function Navbar() {
               {engineStatus?.online ? (
                 <>
                   <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="hidden sm:inline text-emerald-300 font-semibold">Engine Online</span>
+                  <span className="hidden sm:inline text-emerald-300 font-semibold">{engineStatus.mode === "local" ? "Local Mode" : "Engine Online"}</span>
                 </>
               ) : (
                 <>
                   <span className="h-2 w-2 rounded-full bg-amber-400" />
-                  <span className="hidden sm:inline text-amber-300 font-semibold">Showcase Mode</span>
+                  <span className="hidden sm:inline text-amber-300 font-semibold">Engine Offline</span>
                 </>
               )}
             </button>
@@ -171,30 +171,30 @@ export default function Navbar() {
             <div className="mt-4 space-y-4 text-xs">
               <div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3 border border-white/5">
                 <span className="text-gray-400">Processing Engine</span>
-                <span className="font-semibold text-white">Local Whisper + FFmpeg 9.0</span>
+                <span className="font-semibold text-white">Local Whisper + FFmpeg</span>
               </div>
               <div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3 border border-white/5">
                 <span className="text-gray-400">Current Status</span>
                 {engineStatus?.online ? (
                   <span className="inline-flex items-center gap-1.5 font-bold text-emerald-400">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Engine Connected (127.0.0.1:8000)
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Engine Connected
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 font-bold text-amber-400">
-                    <AlertCircle className="h-3.5 w-3.5" /> Vercel Public Showcase Mode
+                    <AlertCircle className="h-3.5 w-3.5" /> Backend unavailable — run ./start.sh
                   </span>
                 )}
               </div>
               <div className="rounded-xl bg-indigo-500/10 p-3.5 border border-indigo-500/20 text-gray-300 space-y-2">
                 <div className="flex items-center gap-1.5 font-semibold text-indigo-300">
                   <ShieldCheck className="h-4 w-4" />
-                  <span>Zero-Cost Local Architecture</span>
+                  <span>Private Local Processing</span>
                 </div>
                 <p className="text-[11px] leading-relaxed text-gray-300">
-                  Creator AI Studio is built with a zero-cloud-cost model. All heavy speech recognition and 1080p video rendering runs privately on Apple Silicon hardware using local Whisper weights and native FFmpeg.
+                  Local Mode uses SQLite, local Whisper weights and FFmpeg on your computer. Uploads and exports stay on disk. No account or cloud credentials are required.
                 </p>
                 <p className="text-[11px] leading-relaxed text-gray-400">
-                  On this public Vercel showcase, sample UI workflows and presets are interactive. To process long-form videos, run <code className="rounded bg-black/40 px-1 py-0.5 text-indigo-300">./start.sh</code> locally on your Mac or connect via private Tailscale tunnel.
+                  To start the local editor, run <code className="rounded bg-black/40 px-1 py-0.5 text-indigo-300">./start.sh</code> on your computer. See Settings for disk space and cleanup previews. AI voices need a separately configured GPU service.
                 </p>
               </div>
             </div>

@@ -1,3 +1,4 @@
+from pathlib import Path
 import os
 import pytest
 from fastapi.testclient import TestClient
@@ -7,7 +8,7 @@ from app.models import Project, Clip, BrandKit
 
 client = TestClient(app)
 
-FIXTURE_VIDEO = "/Users/hemachandra/creator/storage/test_fixtures/sample_podcast.mp4"
+FIXTURE_VIDEO = str(Path(__file__).resolve().parents[2]/"storage/test_fixtures/sample_podcast.mp4")
 
 def test_api_health():
     res = client.get("/health")
@@ -123,3 +124,9 @@ def test_signed_upload_invalid_token_rejected():
             files={"file": ("test.mp4", f, "video/mp4")}
         )
     assert res.status_code == 403
+
+@pytest.fixture(autouse=True)
+def isolate_api_dispatch(monkeypatch):
+    # Queue assertions belong to worker tests; actual rendering is covered by local E2E.
+    import app.api as api_module
+    monkeypatch.setattr(api_module,'dispatch_project_pipeline',lambda id:None)

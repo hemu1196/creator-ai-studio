@@ -50,9 +50,13 @@ def run_delete(id):
         db.query(BrandKit).filter(BrandKit.owner_id==user).delete(synchronize_session=False)
         db.query(ApplicationSetting).filter(ApplicationSetting.owner_id==user).delete(synchronize_session=False)
         if cloud_mode():
-            from app.services.object_storage import client,bucket
-            for page in client().get_paginator('list_objects_v2').paginate(Bucket=bucket(),Prefix=f'users/{user}/'):
-                for item in page.get('Contents',[]):client().delete_object(Bucket=bucket(),Key=item['Key'])
+            from app.services.object_storage import delete_prefix,abort_session
+            from app.models import UploadSession
+            for upload in db.query(UploadSession).filter(UploadSession.owner_id==user,UploadSession.status=='uploading').all():
+                abort_session(upload);upload.status='cancelled'
+            db.commit()
+            delete_prefix(f'users/{user}/')
+            if os.getenv('S3_VOICE_BUCKET'):delete_prefix(f'voices/{user}/',voice=True)
         request=db.get(AccountDeletion,id);key=os.getenv('SUPABASE_SERVICE_ROLE_KEY')
         if key:
             import httpx

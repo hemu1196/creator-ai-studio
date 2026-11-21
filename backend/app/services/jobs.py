@@ -22,6 +22,24 @@ def enqueue(kind, target_id, owner_id=None):
                 lock_project(db,project.id)
                 db.refresh(project)
                 if project.deletion_pending or project.source_deleted_at:raise ValueError('Project media is unavailable or deletion is pending.')
+                from app.security import cloud_mode
+                if not cloud_mode():
+                    from pathlib import Path
+                    from app.services.local_storage import require_space,processing_estimate
+                    source=Path(project.source_path)
+                    duration=item.duration if kind=='render' else project.duration
+                    if not duration and source.exists() and source.suffix.lower() not in ('.png','.jpg','.jpeg','.webp'):
+                        from app.services.video_engine import ffprobe_metadata
+                        duration=ffprobe_metadata(str(source))['duration']
+                    if kind=='creation' and project.narration_asset_id:
+                        from app.voice_models import NarrationAsset
+                        narration=db.get(NarrationAsset,project.narration_asset_id)
+                        if narration:duration=narration.duration
+                    try:require_space(processing_estimate(duration or 180,source.stat().st_size if source.exists() else 0))
+                    except ValueError as exc:
+                        from fastapi import HTTPException
+                        raise HTTPException(507,str(exc)) from exc
+
         if db.bind.dialect.name == 'postgresql':
             from sqlalchemy import text
             db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:target))"), {'target':kind+':'+target_id})
@@ -34,7 +52,7 @@ def enqueue(kind, target_id, owner_id=None):
 def claim(worker_id):
     with SessionLocal() as db:
         now=datetime.utcnow()
-        kinds=os.getenv("CREATOR_WORKER_KINDS","project,render,creation,voice_enroll,voice_delete,media_delete,account_delete").split(",")
+        kinds=os.getenv("CREATOR_WORKER_KINDS","project,render,creation,voice_enroll,voice_synthesis,voice_delete,media_delete,account_delete").split(",")
         candidates=db.query(ProcessingJob).filter(ProcessingJob.kind.in_(kinds),ProcessingJob.attempts<3,
             or_(ProcessingJob.status=='queued', (ProcessingJob.status=='running') & (ProcessingJob.lease_until<now))).order_by(ProcessingJob.created_at).limit(20).all()
         for job in candidates:
@@ -49,17 +67,24 @@ def claim(worker_id):
                 status='running',worker_id=worker_id,lease_until=now+timedelta(seconds=LEASE_SECONDS),attempts=job.attempts+1)).rowcount
             db.commit()
             if count:return job.id
+        from app.services.processes import set_target_cancelled
+        for abandoned in db.query(ProcessingJob).filter(ProcessingJob.status=='cancel_requested',ProcessingJob.lease_until<now).all():
+            abandoned.status='cancelled';abandoned.lease_until=None;set_target_cancelled(db,abandoned)
         # Exhausted jobs must not remain stuck in running state after a crash.
-        db.execute(update(ProcessingJob).where(ProcessingJob.status=='running',ProcessingJob.lease_until<now,
-            ProcessingJob.attempts>=3).values(status='failed',error='Worker lease expired after maximum attempts.'))
+        from app.services.processes import set_target_failed
+        for abandoned in db.query(ProcessingJob).filter(ProcessingJob.status=='running',ProcessingJob.lease_until<now,ProcessingJob.attempts>=3).all():
+            abandoned.status='failed';abandoned.error='Worker lease expired after maximum retry attempts.';abandoned.lease_until=None
+            set_target_failed(db,abandoned)
         db.commit()
     return None
 
 def heartbeat(job_id,worker_id,stop):
     while not stop.wait(20):
+        from app.services.resource_monitor import worker_signal
+        worker_signal(worker_id)
         with SessionLocal() as db:
             db.execute(update(ProcessingJob).where(ProcessingJob.id==job_id,ProcessingJob.worker_id==worker_id,
-                ProcessingJob.status=='running').values(lease_until=datetime.utcnow()+timedelta(seconds=LEASE_SECONDS)))
+                ProcessingJob.status.in_(['running','cancel_requested'])).values(lease_until=datetime.utcnow()+timedelta(seconds=LEASE_SECONDS)))
             db.commit()
 
 def execute(job_id, worker_id):
@@ -113,10 +138,14 @@ def execute(job_id, worker_id):
         stop.set();thread.join(timeout=1);current_job.reset(context)
 
 def main():
-    from app.database import Base,engine,run_db_migrations
-    Base.metadata.create_all(engine);run_db_migrations()
-    worker_id=str(uuid.uuid4())
+    from app.database import prepare_database
+    from app.cloud_config import validate_cloud_config
+    validate_cloud_config()
+    prepare_database()
+    worker_id=os.getenv('HOSTNAME') or str(uuid.uuid4())
+    from app.services.resource_monitor import worker_signal
     while True:
+        worker_signal(worker_id)
         job=claim(worker_id)
         if job:execute(job,worker_id)
         else:time.sleep(2)
@@ -133,10 +162,28 @@ def schedule_local(kind,target_id,owner_id=None):
         with SessionLocal() as db:
             job=db.get(ProcessingJob,id)
             if not job or job.status!='queued':return
-            job.status='running';job.worker_id=worker_id;job.attempts+=1;job.lease_until=datetime.utcnow()+timedelta(seconds=LEASE_SECONDS);db.commit()
+            claimed=db.execute(update(ProcessingJob).where(ProcessingJob.id==id,ProcessingJob.status=='queued',ProcessingJob.attempts==job.attempts).values(status='running',worker_id=worker_id,attempts=job.attempts+1,lease_until=datetime.utcnow()+timedelta(seconds=LEASE_SECONDS))).rowcount
+            db.commit()
+            if not claimed:return
         execute(id,worker_id)
         with SessionLocal() as db:
             job=db.get(ProcessingJob,id)
             if job and job.status=='queued' and job.attempts<3:executor.submit(run)
     executor.submit(run)
     return id
+
+
+def recover_local_jobs():
+    """Resume durable local work after a restart, without stealing a live lease."""
+    from app.services.processes import set_target_cancelled
+    with SessionLocal() as db:
+        now=datetime.utcnow()
+        for job in db.query(ProcessingJob).filter(ProcessingJob.kind.in_(['project','render','creation']),ProcessingJob.status.in_(['running','cancel_requested']),ProcessingJob.lease_until<now).all():
+            if job.status=='cancel_requested':job.status='cancelled';set_target_cancelled(db,job)
+            elif job.attempts<3:job.status='queued'
+            else:
+                from app.services.processes import set_target_failed
+                job.status='failed';job.error='Interrupted job reached its retry limit.';set_target_failed(db,job)
+        db.commit()
+        targets=[(j.kind,j.target_id,j.owner_id) for j in db.query(ProcessingJob).filter(ProcessingJob.kind.in_(['project','render','creation']),ProcessingJob.status=='queued',ProcessingJob.attempts<3)]
+    for kind,target,owner in targets:schedule_local(kind,target,owner)

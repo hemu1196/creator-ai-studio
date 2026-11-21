@@ -63,3 +63,12 @@ storage/rights/*
 *.sqlite
 *.sqlite3
 storage/*.db-*
+
+# Local runtime, reports, models and temporary test workspaces
+.local-run/
+.local-test/
+.cache/
+*.pt
+*.safetensors
+*.db
+*.db-*

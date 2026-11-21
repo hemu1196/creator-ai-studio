@@ -25,6 +25,7 @@ export interface ApiResponse<T = any> {
 
 export interface EngineStatus {
   online: boolean;
+  mode?: "local" | "cloud";
   status: "online" | "showcase" | "offline";
   service: string;
   message: string;
@@ -52,19 +53,38 @@ export async function safeFetch<T = any>(
 
   // Configure timeout controller
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const effectiveTimeout=typeof FormData!=='undefined' && options.body instanceof FormData?Math.max(timeoutMs,600000):timeoutMs;
+  const timeoutId = setTimeout(() => controller.abort(), effectiveTimeout);
 
   const signal = options.signal ? options.signal : controller.signal;
 
   try {
     const token = await accessToken();
+    if(!token && typeof FormData!=='undefined' && options.body instanceof FormData){
+      const mode=await safeFetch<{mode:string}>('/api/account',{method:'GET'},5000);
+      if(!mode.ok || mode.data?.mode!=='local'){
+        clearTimeout(timeoutId);
+        return {ok:false,status:mode.status||401,data:null,error:'Sign in before uploading. File bytes were not sent to the application server.'};
+      }
+    }
     const headers = new Headers(options.headers);
     if (token) headers.set("Authorization", `Bearer ${token}`);
-    const res = await fetch(url, {
-      ...options,
+    let requestOptions=options;
+    let assetCleanup:(()=>Promise<void>)|undefined;
+    if(token && typeof FormData!=='undefined' && options.body instanceof FormData){
+      const {uploadCloudForm}=await import('./cloud-upload');
+      const target=new URL(url,window.location.origin).pathname;
+      const transported=await uploadCloudForm(target,options.body,signal);
+      assetCleanup=transported.cleanup;
+      headers.set('Content-Type','application/json');
+      requestOptions={...options,body:JSON.stringify(transported.payload)};
+    }
+    let res:Response;
+    try{res = await fetch(url, {
+      ...requestOptions,
       headers,
       signal,
-    });
+    });}finally{if(assetCleanup)await assetCleanup();}
 
     clearTimeout(timeoutId);
 
@@ -137,6 +157,7 @@ export async function checkEngineHealth(): Promise<EngineStatus> {
       return {
         online: true,
         status: "online",
+        mode: res.data.mode,
         service: res.data.service || "creator-ai-studio",
         message: "AI Processing Engine is connected and operational.",
       };
@@ -161,12 +182,20 @@ export async function checkEngineHealth(): Promise<EngineStatus> {
 /**
  * Uploads a file with real-time progress callbacks and informative error handling
  */
-export function uploadWithProgress<T = any>(
+export async function uploadWithProgress<T = any>(
   endpoint: string,
   formData: FormData,
   onProgress?: (percent: number, loaded: number, total: number) => void,
   timeoutMs: number = 600000
 ): Promise<ApiResponse<T>> {
+  if(await accessToken()){
+    onProgress?.(0,0,0);
+    const response=await safeFetch<T>(endpoint,{method:'POST',body:formData},timeoutMs);
+    if(response.ok)onProgress?.(100,1,1);
+    return response;
+  }
+  const mode=await safeFetch<{mode:string}>('/api/account',{method:'GET'},5000);
+  if(!mode.ok || mode.data?.mode!=='local')return {ok:false,status:mode.status||401,data:null,error:'Sign in before uploading. File bytes were not sent to the application server.'};
   const baseUrl = getApiBaseUrl();
   const url = endpoint.startsWith("http") ? endpoint : `${baseUrl}${endpoint}`;
 

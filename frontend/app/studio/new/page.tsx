@@ -19,6 +19,7 @@ export default function StudioNewPage() {
   const [projectVoice, setProjectVoice] = useState<VoiceSettings>(originalVoice);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cloudUploadController = useRef<AbortController | null>(null);
+  const [isCloudUpload,setIsCloudUpload]=useState(false);
 
   // Mode: "easy" vs "advanced"
   const [mode, setMode] = useState<"easy" | "advanced">("easy");
@@ -131,7 +132,10 @@ export default function StudioNewPage() {
         setUploadProgress(0);
         setUploadStats(`0 MB / ${(file.size / (1024 * 1024)).toFixed(1)} MB`);
 
-        if (process.env.NEXT_PUBLIC_CLOUD_MODE === "true") {
+        const account=await api.get('/api/account');
+        if(!account.ok)throw new Error(account.error||'Sign in before uploading.');
+        if (account.data.mode === 'cloud') {
+          setIsCloudUpload(true);
           const controller = new AbortController(); cloudUploadController.current = controller;
           const data = await uploadCloudVideo(file,{title:title||file.name,language,transcription_model:transcriptionModel,rights,branding,min_duration:minDuration,max_duration:maxDuration,shorts_count:shortsCount,creation_mode:creationMode,voice_settings:projectVoice},setUploadProgress,controller.signal);
           router.push(`/projects/${data.project_id}/processing`); return;
@@ -197,7 +201,7 @@ export default function StudioNewPage() {
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
       <section className="saas-card mb-6 p-5 space-y-4"><label className="block">Creation mode<select className="saas-input mt-2 w-full" value={creationMode} onChange={e=>setCreationMode(e.target.value)}><option value="long">Long Video → Shorts</option><option value="short">Short → Short (full video, up to 180 seconds)</option><option value="longform">Long Video → Long Video</option></select></label><div className="flex gap-5"><a href="/create?mode=script" className="text-indigo-300">Script → Video</a><a href="/create?mode=audio" className="text-indigo-300">Audio → Video</a></div><RightsDeclaration value={rights} onChange={setRights}/><VoiceControls value={projectVoice} onChange={setProjectVoice}/><p className="text-sm text-gray-400">Each output can select its own voice in the editor. Generate and listen to each narration before the final render.</p></section>
 
-      {isSubmitting && process.env.NEXT_PUBLIC_CLOUD_MODE === "true" && <button className="saas-btn-secondary" onClick={()=>cloudUploadController.current?.abort()}>Cancel upload</button>}
+      {isSubmitting && isCloudUpload && <button className="saas-btn-secondary" onClick={()=>cloudUploadController.current?.abort()}>Cancel upload</button>}
       {/* Header & Mode Switcher */}
       <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center">
         <div>

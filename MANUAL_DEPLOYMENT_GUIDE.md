@@ -1,6 +1,10 @@
+> Archived optional cloud/reference notes. Cloud launch is paused. For the current local-first release, start with [LOCAL_SETUP.md](LOCAL_SETUP.md). Do not deploy from these notes.
+
 # HemLLM Creator Studio V6 — manual launch guide
 
-Prepared 21 November 2026. This guide describes the implemented repository at `/Users/hemachandra/creator`. It does not certify public readiness. No push, cloud provisioning, purchase or deployment was performed.
+> Latest cloud-readiness audit: see [CLOUD_DEPLOYMENT_CHECKLIST.md](CLOUD_DEPLOYMENT_CHECKLIST.md) for current verification, blockers, environment settings and hosting comparisons. Its current findings supersede older planning estimates below. No deployment is authorized by this guide.
+
+Prepared 21 November 2026. This guide describes the implemented repository at `/path/to/creator-ai-studio`. It does not certify public readiness. No push, cloud provisioning, purchase or deployment was performed.
 
 ## 1. Review the local implementation
 
@@ -41,7 +45,7 @@ Before permanent commercial use, search exact/similar/phonetic names in target-m
 The agent prepares a local `codex/hemllm-v6` branch and a verified local commit; inspect the final report for its exact hash. On your Mac:
 
 ```bash
-cd /Users/hemachandra/creator
+cd /path/to/creator-ai-studio
 git status --short
 git log -3 --oneline
 git ls-files
@@ -312,3 +316,65 @@ Keep previous Vercel deployment and API/worker image tags. To roll back, stop ne
 After successful staging tests, legal/brand review and cost approval, you can approve merging/pushing the tested staging branch to production `main`, set production API/auth/contact/origin settings and deploy. Re-test Mac-off operation, privacy, deletion, all five modes and every enabled voice language. Only then remove the public showcase state by connecting a verified cloud backend.
 
 Current blockers: no configured/provisioned cloud services, no Linux/GPU inference/build validation, no owned enrollment sample/independent live review, no hosted two-user/large-transfer/Mac-off proof, no physical mobile acceptance, and no completed legal/brand clearance. You must authorize any paid provisioning, GitHub push, production merge or public deployment; none has already happened.
+
+## Backblaze B2 staging storage (separate media and encrypted voice keys)
+
+B2 is an alternative to R2; no database migration or frontend change is required. The existing R2 environment continues working. No Supabase or Vercel environment is changed by these instructions or by the acceptance script. Use the existing **staging** Supabase project and a separately configured staging backend/worker. Do not copy staging credentials into production.
+
+1. Open `deploy/.env.cloud.example` and copy it locally to the ignored `deploy/.env.cloud`. Merge the storage settings from `deploy/.env.b2.example`. Keep unrelated V6 settings, persistent volumes, database URL, authentication, encryption key and worker configuration. Never check the resulting file into Git. Restrict its permissions with `chmod 600 deploy/.env.cloud`. Docker Compose reads this file for the API, worker and cleanup service.
+2. In each bucket's Backblaze details, copy its **S3 endpoint** and region. The endpoint must be `https://s3.REGION.backblazeb2.com`, without the bucket name or a path. Set the exact region such as `us-west-004` **only if that is the displayed region**; B2 does not use R2's `auto`. The two endpoints/regions may differ.
+3. Set these server-only variables locally:
+
+| Variable | Value |
+|---|---|
+| `S3_BUCKET` | `hemllm-creator-videos-1196` |
+| `S3_ENDPOINT_URL`, `S3_REGION` | Video bucket's HTTPS S3 endpoint and exact region |
+| `S3_ACCESS_KEY_ID` | Video application's **keyID** |
+| `S3_SECRET_ACCESS_KEY` | Video application's secret **applicationKey** |
+| `S3_VOICE_BUCKET` | `hemllm-creator-voices-1196` |
+| `S3_VOICE_ENDPOINT_URL`, `S3_VOICE_REGION` | Voice bucket's HTTPS S3 endpoint and exact region |
+| `S3_VOICE_ACCESS_KEY_ID` | Voice application's separate **keyID** |
+| `S3_VOICE_SECRET_ACCESS_KEY` | Voice application's separate secret **applicationKey** |
+| `VOICE_ENCRYPTION_KEY` | Existing persistent Fernet key, generated locally if setting up a new installation |
+| `USER_STORAGE_QUOTA_BYTES` | `10737418240` (10 GiB per account, configurable) |
+| `USER_VOICE_STORAGE_QUOTA_BYTES` | `1073741824` (1 GiB of encrypted voice versions per account, configurable) |
+
+Use application keys, not the B2 master key, account ID, bucket ID, or application-key name. Both buckets must remain private. Restrict the media key to the video bucket and voice key to the voice bucket, with the required `listFiles`, `readFiles`, `writeFiles` and `deleteFiles` capabilities. Version listing/deletion and multipart abort must work; object-lock retention can prevent deletion. Do not grant the runtime keys account-wide administration. Do not prefix these secrets with `NEXT_PUBLIC_`; they belong only on the API/worker/cleanup hosts. Never paste keys or signed URLs into chat, logs or bug reports. The voice bucket contains Fernet ciphertext and is never given browser upload or download URLs.
+
+For existing R2 installations, omitting all voice credential/endpoint overrides continues to use the media credentials with `S3_VOICE_BUCKET`. If either separate voice credential is supplied, both are mandatory. For B2 with separate restricted keys, configure every voice setting above explicitly. Returning to R2 uses `https://ACCOUNT.r2.cloudflarestorage.com` and region `auto`; preserve the appropriate keys and bucket names. Switching provider does **not** migrate existing objects: keep the original store available until a separately approved migration verifies every object. Back up the voice encryption key securely; changing it makes existing references unreadable.
+
+### Browser CORS
+
+Apply CORS to the **video bucket only** using Backblaze's console or an operator key authorized to edit bucket CORS. Runtime Read/Write keys may not have bucket-administration capabilities; do not broaden them for routine application use. `deploy/b2-cors.json` now matches the two explicitly approved Vercel origins and includes signed `x-amz-*` request headers. Localhost is not allowed. Do not blindly reapply or broaden bucket rules; inspect and back them up first. Read existing rules and merge deliberately before applying because `PutBucketCors` replaces the bucket's CORS configuration. The guide does not apply rules automatically.
+
+Allow `GET`, `HEAD`, `PUT`; request headers `content-type`, `range`; expose `ETag`, `Content-Length`, `Content-Range`, `Accept-Ranges`; cache preflight for 600 seconds. If using the B2 Native API rule editor, use its corresponding format: `allowedOrigins`, `allowedOperations: ["s3_get", "s3_head", "s3_put"]`, `allowedHeaders`, `exposeHeaders`, and `maxAgeSeconds`. Keep existing unrelated rules. The encrypted voice bucket needs no browser CORS. CORS is not authentication and does not make a private bucket public.
+
+Browser multipart upload uses server-generated keys scoped to the authenticated owner, fixed part numbers and lengths, and SigV4 URLs valid for at most 15 minutes or the remaining upload-session lifetime. Completion verifies the server's part list, total size and final object size; clients cannot choose a destination bucket/key. Downloads remain authenticated through the existing API before a short-lived private GET ticket is issued. Seeking is served directly by B2 byte ranges; never log the ticket URL. SDK requests use SigV4 and avoid optional AWS checksum trailers for S3-provider compatibility.
+
+### Cleanup and quotas
+
+B2 retains file versions. Quotas count **all versions**, including hidden originals; normal key-only deletion would hide rather than erase them. Explicit project deletion, timed cleanup, voice revocation and account deletion now delete each version and delete marker in the appropriate bucket. These actions remain behind the existing confirmation/ownership controls. Media reservations include active uploads; encrypted voice uploads check a separate quota under the same per-account PostgreSQL advisory lock. There is no public voice-bucket access.
+
+Run the existing cleanup service with the same staging environment. It aborts expired application upload sessions (24 hours), in addition to existing media expiration and private workspace cleanup. As a defense for uploads orphaned before their database record was committed, configure an approved bucket lifecycle rule to cancel unfinished large files after one day in the Backblaze console. Review existing lifecycle/Object Lock settings first; no bucket-wide retention or cleanup rule is changed by the application. Monitor failed deletion jobs and cleanup errors: permission/retention failures must be resolved before claiming storage was removed. B2 quota enumeration costs grow with the number of versions; monitor listing overhead as usage grows. Plan provider-level billing caps/alerts separately from application quotas.
+
+### Live staging acceptance
+
+The credentials for this installation are saved only in the ignored, mode-600 `deploy/.env.b2.local`. This storage-only file does not configure Supabase, the frontend or a running backend. Keep it separate from production. For a future approved staging deployment, merge its storage values into the staging runtime environment without printing them.
+
+After entering secrets locally, export the environment in a private terminal (never enable shell tracing). For the trusted shell-compatible storage environment file:
+
+```bash
+cd /path/to/creator-ai-studio
+set -a
+. deploy/.env.b2.local
+set +a
+backend/venv/bin/python scripts/check_b2_storage.py \
+  --video /absolute/path/to/real-video-over-5MiB.mp4 \
+  --origin https://creator-ai-studio-6n8e.vercel.app
+```
+
+Choose a real MP4 between 5 and 128 MiB, ideally a copy of the existing 78 MB project source. Use the exact origin configured in video bucket CORS. The script does not import the server or contact Supabase/Vercel. It creates only random `users/b2-acceptance-UUID/` and `voices/b2-acceptance-UUID/` test prefixes in the two named buckets, tests presigned multipart PUT/preflight/ETag exposure, completion, HEAD, MIME, full download hash, byte ranges (206/416), unsigned private-access denial, multipart abort, encrypted voice roundtrip, separate-key isolation, version quota accounting and removal of test versions. It prints check names and a random test namespace, never credentials or signed URLs. If interrupted, use that namespace to remove only the test data/unfinished multipart upload. A failed permission/CORS test is not proof of working hosted playback.
+
+Then start only the approved staging stack using `docker compose -f deploy/compose.yml up -d --build`. This is an operator deployment step, not performed here. Verify two staging accounts cannot access each other's uploads/download tickets; upload the real source, render two clips, seek/play them in Safari and Chrome, download MP4 and ZIP, run FFprobe and `unzip -t`, and exercise confirmed project/voice deletion. Check both buckets after cleanup, including old versions. These application/browser checks require a running staging backend and configured Supabase authentication and are distinct from the SDK acceptance script. Do not change the production Vercel/Supabase settings or push until separately approved.
+
+Official references: [B2 S3 API and endpoint configuration](https://www.backblaze.com/apidocs/introduction-to-the-s3-compatible-api), [application-key permissions](https://www.backblaze.com/docs/cloud-storage-s3-compatible-app-keys), [CORS formats](https://www.backblaze.com/docs/cloud-storage-cross-origin-resource-sharing-rules), [permanent version deletion](https://www.backblaze.com/apidocs/s3-delete-object).

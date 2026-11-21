@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   Settings, Cpu, HardDrive, Globe, Film, CheckCircle2, Shield
 } from "lucide-react";
+import LocalStorage from "@/components/LocalStorage";
 import { api } from "@/lib/api";
 
 export default function SettingsPage() {
@@ -30,11 +31,12 @@ export default function SettingsPage() {
           System & AI Settings
         </h1>
         <p className="mt-1 text-sm text-gray-400">
-          HemLLM Creator Studio runs completely offline on your device with no mandatory subscription or API costs.
+          Core editing runs locally after dependencies and models are installed. Online imports and optional private GPU voices require their own connections.
         </p>
       </div>
 
       <div className="mt-8 space-y-6">
+        <LocalStorage />
         {/* AI Transcription Engine Card */}
         <div className="saas-card rounded-2xl p-6">
           <div className="flex items-center gap-3">
@@ -50,7 +52,7 @@ export default function SettingsPage() {
           <div className="mt-4 space-y-2 border-t border-white/10 pt-4 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-gray-400">Active Engine</span>
-              <span className="font-semibold text-white">Whisper Local (Apple Silicon / Metal accelerated)</span>
+              <span className="font-semibold text-white">Whisper Local (CPU; CUDA if available)</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-gray-400">Word-level Timestamps</span>
@@ -58,7 +60,7 @@ export default function SettingsPage() {
             </div>
             <div className="flex items-center justify-between">
               <span className="text-gray-400">Fallback Resilience</span>
-              <span className="font-semibold text-emerald-400">Acoustic segmentation active</span>
+              <span className="font-semibold text-emerald-400">No fabricated transcript fallback</span>
             </div>
           </div>
         </div>
@@ -71,7 +73,7 @@ export default function SettingsPage() {
             </div>
             <div>
               <h2 className="text-sm font-bold text-white">Video & Subtitle Rendering</h2>
-              <p className="text-xs text-gray-400">FFmpeg 9.0 native hardware pipeline</p>
+              <p className="text-xs text-gray-400">FFmpeg H.264 / AAC CPU pipeline</p>
             </div>
           </div>
 
@@ -156,7 +158,7 @@ export default function SettingsPage() {
           </div>
 
           <div className="mt-4 border-t border-white/10 pt-4 text-xs font-mono text-gray-300 bg-black/40 p-3 rounded-lg border border-white/5">
-            {settings?.storage_root || "/Users/hemachandra/creator/storage"}
+            {settings?.storage_root || "storage/ (relative to your checkout)"}
           </div>
         </div>
       </div>

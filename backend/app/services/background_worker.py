@@ -51,6 +51,8 @@ def run_project_pipeline(project_id: str):
 
         # Stage A: Video Analysis
         meta = ffprobe_metadata(project.source_path)
+        from app.services.local_storage import require_space,processing_estimate
+        require_space(processing_estimate(meta['duration'],Path(project.source_path).stat().st_size))
         project.duration = meta["duration"]
         project.width = meta["width"]
         project.height = meta["height"]
@@ -229,6 +231,8 @@ def run_clip_render(clip_id: str):
         db.commit()
 
         project = clip.project
+        from app.services.local_storage import require_space,processing_estimate
+        require_space(processing_estimate(clip.duration))
         import uuid
         output_mp4 = str(RENDERS_DIR / f"{clip.id}_{uuid.uuid4().hex}.mp4")
 

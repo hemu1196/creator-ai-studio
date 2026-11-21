@@ -35,7 +35,7 @@ def require_cloud():
     if not cloud_mode():raise HTTPException(409,'Cloud uploads are unavailable in local mode.')
 
 def upload_record(id,db):
-    record=db.query(UploadSession).filter(UploadSession.id==id).first()
+    record=db.query(UploadSession).filter(UploadSession.id==id).with_for_update().first()
     if not record:raise HTTPException(404,'Upload not found.')
     if record.status!='uploading':raise HTTPException(409,'Upload is not active.')
     if record.expires_at<datetime.utcnow():raise HTTPException(410,'Upload expired. Start a new upload.')
@@ -51,6 +51,7 @@ def initialize_upload(payload:InitUpload,db=Depends(get_db)):
     ext=Path(payload.filename).suffix.lower()
     if ext not in {'.mp4','.mov','.mkv','.webm','.m4v'}:raise HTTPException(422,'Unsupported video format.')
     owner=db.info['owner_id']
+    storage.cleanup_expired_uploads(db)
     validate_settings(payload.voice_settings,db,owner)
     if db.bind.dialect.name == 'postgresql':
         from sqlalchemy import text
@@ -74,7 +75,7 @@ def initialize_upload(payload:InitUpload,db=Depends(get_db)):
 def sign_part(id:str,part:int,db=Depends(get_db)):
     require_cloud();record=upload_record(id,db)
     if part<1 or part>math.ceil(record.file_size/PART_SIZE):raise HTTPException(422,'Invalid part number.')
-    return {'url':storage.client().generate_presigned_url('upload_part',Params={'Bucket':storage.bucket(),'Key':record.object_key,'UploadId':record.upload_id,'PartNumber':part,'ContentLength':min(PART_SIZE,record.file_size-(part-1)*PART_SIZE)},ExpiresIn=900)}
+    return {'url':storage.client().generate_presigned_url('upload_part',Params={'Bucket':storage.bucket(),'Key':record.object_key,'UploadId':record.upload_id,'PartNumber':part,'ContentLength':min(PART_SIZE,record.file_size-(part-1)*PART_SIZE)},ExpiresIn=max(1,min(900,int((record.expires_at-datetime.utcnow()).total_seconds()))))}
 
 def stored_parts(record):
     parts=[];marker=0
@@ -103,6 +104,8 @@ def complete_upload(id:str,db=Depends(get_db)):
         raise HTTPException(422,'Uploaded file size validation failed.')
     import json
     settings=json.loads(record.settings_json)
+    if settings.get('asset_form'):
+        record.status='ready';db.commit();return {'upload_id':record.id,'status':'ready'}
     project=Project(id=record.project_id,title=settings['title'],source_filename=record.filename,source_path=record.local_path,
         branding_settings_json=json.dumps(settings.get('branding',{})),status='uploaded',creation_mode=settings.get('creation_mode','long'),progress=5,current_stage='Queued for cloud processing',language=settings['language'],
         min_duration=settings.get('min_duration',75),max_duration=settings.get('max_duration',90),transcription_model=settings['transcription_model'],target_shorts_count=settings['shorts_count'],voice_settings_json=json.dumps(settings.get('voice_settings',{'mode':'original'})))
@@ -141,7 +144,8 @@ def admin_status(db=Depends(get_db)):
             'running':global_db.query(ProcessingJob).filter(ProcessingJob.status=='running').count(),
             'failed':global_db.query(ProcessingJob).filter(ProcessingJob.status=='failed').count(),
             'users_with_projects':global_db.query(Project.owner_id).distinct().count(),
-            'disk_free_bytes':__import__('shutil').disk_usage(__import__('app.config',fromlist=['STORAGE_DIR']).STORAGE_DIR).free}
+            'disk_free_bytes':__import__('shutil').disk_usage(__import__('app.config',fromlist=['STORAGE_DIR']).STORAGE_DIR).free,
+            'resources':__import__('app.services.resource_monitor',fromlist=['snapshot']).snapshot()}
 
 
 @router.post('/projects/{project_id}/export-ticket')

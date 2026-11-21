@@ -1,6 +1,8 @@
+> Archived optional cloud/reference notes. Cloud launch is paused. For the current local-first release, start with [LOCAL_SETUP.md](LOCAL_SETUP.md). Do not deploy from these notes.
+
 # Local setup and verification
 
-Use the existing checkout at `/Users/hemachandra/creator`; existing startup remains `./start.sh`. Back up SQLite and storage first. Schema changes add columns/tables without replacing projects. Python dependencies are in `backend/requirements.txt`, frontend dependencies in `frontend/package.json`. Private voice encryption explicitly uses `cryptography`.
+Use the existing checkout at `/path/to/creator-ai-studio`; existing startup remains `./start.sh`. Back up SQLite and storage first. Schema changes add columns/tables without replacing projects. Python dependencies are in `backend/requirements.txt`, frontend dependencies in `frontend/package.json`. Private voice encryption explicitly uses `cryptography`.
 
 Local mode is a trusted loopback/shared Studio; never publish it as the authenticated cloud service. `CREATOR_STUDIO_STORAGE_DIR` isolates media/SQLite; `CREATOR_PRIVATE_DIR` isolates encrypted references and key material outside static storage. Cloud mode requires PostgreSQL/Auth/private R2 settings and an explicit encryption key; see the manual guide.
 

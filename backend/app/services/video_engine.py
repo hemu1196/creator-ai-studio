@@ -129,6 +129,8 @@ def render_vertical_clip(
     3. Synchronized active-word burned captions
     4. Fast H.264 / AAC MP4 encoding
     """
+    from app.services.local_storage import require_space, processing_estimate
+    require_space(processing_estimate(duration))
     target_w = 1080 if resolution == "1080p" else 720
     target_h = 1920 if resolution == "1080p" else 1280
     if preserve_visuals:
@@ -145,6 +147,9 @@ def render_vertical_clip(
     clip_temp_dir = TEMP_DIR / clip_id_slug
     clip_temp_dir.mkdir(parents=True, exist_ok=True)
 
+    from app.services.local_storage import mark_workspace,finish_workspace
+    mark_workspace(clip_temp_dir)
+    completed=False
     image_input = Path(source_path).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
     try:
         input_args = (["-loop", "1"] if image_input else []) + ["-ss", str(start_time), "-t", str(duration), "-i", source_path]
@@ -270,20 +275,19 @@ def render_vertical_clip(
             raise RuntimeError(f"FFmpeg rendering failed: {res.stderr}")
         os.replace(output_path, final_output)
 
-        # Clean up temp frames
-        try:
-            shutil.rmtree(clip_temp_dir, ignore_errors=True)
-        except Exception:
-            pass
-
+        completed=True
         return final_output
     finally:
-        shutil.rmtree(clip_temp_dir,ignore_errors=True)
+        finish_workspace(clip_temp_dir,completed)
         Path(output_path).unlink(missing_ok=True)
 
 def batch_zip_export(clip_paths: List[str], output_zip_path: str, project_title: str = "Creator AI Studio Shorts") -> str:
     """Create a ZIP file containing rendered MP4s and a summary manifest."""
     Path(output_zip_path).parent.mkdir(parents=True, exist_ok=True)
+    import shutil
+    expected=sum(Path(p).stat().st_size for p in clip_paths if Path(p).is_file())
+    if shutil.disk_usage(Path(output_zip_path).parent).free<expected+int(os.getenv('EXPORT_MIN_FREE_BYTES',str(2*1024**3))):
+        raise ValueError('Insufficient working disk to prepare this ZIP safely.')
     with zipfile.ZipFile(output_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         readme_lines = [
             f"# {project_title}",

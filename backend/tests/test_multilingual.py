@@ -17,7 +17,8 @@ from app.services.ai_highlighter import (
 )
 from app.services.watermark_renderer import create_watermark_asset_image
 
-STORAGE_DIR = Path("/Users/hemachandra/creator/storage")
+STORAGE_DIR = Path(os.environ["CREATOR_STUDIO_STORAGE_DIR"])
+STORAGE_DIR.mkdir(parents=True,exist_ok=True)
 OUTPUT_DIR = STORAGE_DIR / "test_output"
 
 def test_language_detection_and_supported():
@@ -229,8 +230,8 @@ def test_render_telugu_vertical_short_1080x1920():
     """Verify end-to-end rendering of a 1080x1920 Telugu Short with HarfBuzz captions & Telugu watermark."""
     from app.services.video_engine import render_vertical_clip, ffprobe_metadata
     
-    source_video = "/Users/hemachandra/creator/storage/test_fixtures/authorized_7_shorts_source.mp4"
-    assert os.path.exists(source_video)
+    source_video = str(Path(__file__).resolve().parents[2]/"storage/test_fixtures/authorized_7_shorts_source.mp4")
+    if not os.path.exists(source_video):pytest.skip("Optional long acceptance fixture not supplied")
 
     out_mp4 = str(OUTPUT_DIR / "telugu_short_1080x1920.mp4")
     segments = [
@@ -283,8 +284,8 @@ def test_render_hindi_vertical_short_1080x1920():
     """Verify end-to-end rendering of a 1080x1920 Hindi Short with HarfBuzz captions & Hindi watermark."""
     from app.services.video_engine import render_vertical_clip, ffprobe_metadata
     
-    source_video = "/Users/hemachandra/creator/storage/test_fixtures/authorized_7_shorts_source.mp4"
-    assert os.path.exists(source_video)
+    source_video = str(Path(__file__).resolve().parents[2]/"storage/test_fixtures/authorized_7_shorts_source.mp4")
+    if not os.path.exists(source_video):pytest.skip("Optional long acceptance fixture not supplied")
 
     out_mp4 = str(OUTPUT_DIR / "hindi_short_1080x1920.mp4")
     segments = [

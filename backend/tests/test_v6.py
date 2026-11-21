@@ -3,7 +3,7 @@ import json
 from datetime import datetime,timedelta
 from pathlib import Path
 import pytest
-from test_cloud_security import cloud_client
+from test_cloud_security import cloud_client,asset_form
 from app.rights_api import declaration,summary,require_export_review
 from app.timeline import Timeline,remap_segments,validate_timeline
 from app.v6_models import RightsAsset
@@ -14,7 +14,7 @@ def test_rights_declaration_fails_without_permission():
  for raw in [{},{'category':'original','holder':'Me','confirmed':False}]:
   with pytest.raises(HTTPException):declaration(raw)
 
-def test_private_rights_review_and_acknowledgement(cloud_client):
+def test_private_rights_review_and_acknowledgement(cloud_client,asset_form):
  client,bearer,_=cloud_client;a=bearer('alice');b=bearer('bob')
  payload={'kind':'music','title':'Licensed music','category':'licensed_audio','holder':'Composer','confirmed':True,'attribution_required':True}
  assert client.post('/api/projects/bob-project/rights',headers=a,json=payload).status_code==404
@@ -26,7 +26,7 @@ def test_private_rights_review_and_acknowledgement(cloud_client):
  assert client.post('/api/projects/alice-project/rights/acknowledge',headers=a,json={'signature':review['signature'],'reviewed':True}).status_code==200
  assert client.get('/api/projects/alice-project/rights',headers=a).json()['acknowledged'] is True
  record=review['assets'][0]['id']
- assert client.post('/api/rights/'+record+'/file',headers=b,files={'file':('license.txt',b'permission','text/plain')}).status_code==404
+ assert client.post('/api/rights/'+record+'/file',headers=b,json=asset_form('/api/rights/'+record+'/file',{'file':('license.txt',b'permission')})).status_code==404
  changed=client.patch('/api/rights/'+record,headers=a,json={**payload,'kind':None,'title':None}).status_code
  assert changed==422
  payload.pop('kind');payload.pop('title');payload.update(attribution='Credit Composer',platforms='YouTube only',license_reference='agreement-123')

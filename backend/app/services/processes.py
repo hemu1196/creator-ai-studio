@@ -42,3 +42,15 @@ def set_target_cancelled(db,job):
         if item:
             item.status='cancelled'
             if isinstance(item,Project):item.current_stage='Cancelled by owner'
+
+def set_target_failed(db,job):
+    """A crashed worker must not leave a target rendering forever after retries exhaust."""
+    from app.models import Project,Clip
+    from app.voice_models import NarrationAsset,VoiceProfile
+    model=Project if job.kind in ('project','creation') else Clip if job.kind=='render' else NarrationAsset if job.kind=='voice_synthesis' else VoiceProfile if job.kind=='voice_enroll' else None
+    if model:
+        item=db.get(model,job.target_id)
+        if item:
+            item.status='failed'
+            field='error_message' if isinstance(item,(Project,Clip)) else 'error'
+            setattr(item,field,'Worker lease expired after maximum retry attempts.')

@@ -32,18 +32,27 @@ def store(profile_id,kind,data,owner):
     fd=os.open(path,os.O_CREAT|os.O_TRUNC|os.O_WRONLY,0o600)
     with os.fdopen(fd,'wb') as f:f.write(payload)
     if cloud_mode():
-        from app.services.object_storage import client
-        bucket=os.environ['S3_VOICE_BUCKET']
-        client().put_object(Bucket=bucket,Key=f'voices/{owner}/{profile_id}/{kind}.enc',Body=payload,ContentType='application/octet-stream')
+        from app.services.object_storage import voice_client,voice_bucket,usage
+        from app.database import SessionLocal
+        from sqlalchemy import text
+        with SessionLocal() as db:
+            if db.bind.dialect.name=='postgresql':
+                db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:owner))'),{'owner':owner})
+            if usage(owner,voice=True)+len(payload)>int(os.getenv('USER_VOICE_STORAGE_QUOTA_BYTES',str(1024**3))):
+                path.unlink(missing_ok=True)
+                raise ValueError('Private voice storage quota exceeded.')
+            voice_client().put_object(Bucket=voice_bucket(),Key=f'voices/{owner}/{profile_id}/{kind}.enc',Body=payload,ContentType='application/octet-stream')
+            db.commit()
     return str(path)
 
 def read(path,profile_id,kind,owner):
     target=Path(path).resolve();target.relative_to(PRIVATE_DIR.resolve())
     if target.exists():payload=target.read_bytes()
     elif cloud_mode():
-        from app.services.object_storage import client
-        result=client().get_object(Bucket=os.environ['S3_VOICE_BUCKET'],Key=f'voices/{owner}/{profile_id}/{kind}.enc')
-        payload=result['Body'].read()
+        from app.services.object_storage import voice_client,voice_bucket
+        result=voice_client().get_object(Bucket=voice_bucket(),Key=f'voices/{owner}/{profile_id}/{kind}.enc')
+        try:payload=result['Body'].read()
+        finally:result['Body'].close()
     else:raise FileNotFoundError('Private recording is unavailable.')
     return cipher().decrypt(payload)
 
@@ -54,8 +63,8 @@ def remove(profile):
             target=Path(path).resolve();target.relative_to(PRIVATE_DIR.resolve());target.unlink(missing_ok=True)
         if cloud_mode():
             try:
-                from app.services.object_storage import client
-                client().delete_object(Bucket=os.environ['S3_VOICE_BUCKET'],Key=f'voices/{profile.owner_id}/{profile.id}/{kind}.enc')
+                from app.services.object_storage import delete_key
+                delete_key(f'voices/{profile.owner_id}/{profile.id}/{kind}.enc',voice=True)
             except Exception as exc:errors.append(exc)
     if errors:raise RuntimeError('Private object deletion is pending; consent remains revoked.') from errors[0]
 

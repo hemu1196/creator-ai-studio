@@ -1,33 +1,102 @@
 # HemLLM Creator Studio V6
 
-**Create Your Story. Your Voice. Your Way.**
+A local-first video editor that turns your own recordings into captioned Shorts, edits existing Shorts and long videos, and creates videos from a supplied script/narration or audio track. Next.js provides the editor; FastAPI, SQLite, Whisper and FFmpeg process files on your computer.
 
-An extension of the existing Next.js/FastAPI video studio, preserving V4/V5 upload, playback, editor, multilingual caption, branding and MP4/ZIP functionality. Repository/packages/routes remain in place.
+**No Supabase, Backblaze, Vercel account, subscription or paid API is required for Local Mode.** Install dependencies and your selected Whisper model once; core file-based editing then works offline. Cloud integrations remain optional and cloud launch is paused.
 
-## Current status
+![Actual local V6 projects, using synthetic test media](screenshots/v6-local-projects.jpg)
+![Actual local result players](screenshots/v6-local-results.jpg)
+![Actual local clip editor](screenshots/v6-local-editor.jpg)
 
-The local implementation supports five modes: Long→Shorts, Short→Short, Long→Long, Script→Video and Audio→Video. Real supplied-media workflows are verified locally. Personal cloning and Studio TTS are optional private Maya GPU integrations and remain unverified/disabled until hardware, owned consented samples and language benchmarks are available. No fake narration is substituted.
+## What you can do
 
-The public Vercel service is still the earlier showcase. Actual dashboard verification confirmed production `main`, Root Directory `frontend`, Next.js and Node26.x; no settings, push or deployment were performed. Local success is not public readiness.
+| Mode | Local workflow |
+| --- | --- |
+| Long Video → Shorts | Upload your recording, transcribe actual speech, select highlight candidates, review and render. |
+| Short Video → Short Video | Preserve the source aspect ratio/audio; trim, caption and brand it. |
+| Long Video → Long Video | Edit scenes, canvas, chapters, audio levels and adjustments in the timeline. |
+| Script → Video | Supply matching recorded narration and your own image/video. Review narration and permissions before rendering. |
+| Audio → Video | Combine supplied narration with your own visual and captions. |
 
-## Implemented locally
+Includes English/Telugu/Hindi transcription and shaped captions, subtitle themes, text/logo watermarks, Brand Kits, decorative Like/Subscribe graphics, saved projects, cancellation, MP4 previews/downloads and batch ZIP exports. Highlight scores are heuristics, not predictions of views or copyright clearance.
 
-- Non-destructive scene/chapter editing, cuts/reordering/joins, deliberate aspect/resolution, silence-cut proposals, color controls, documented music/intro/outro inputs and asynchronous full-length export.
-- Private content-rights declarations, license/attribution/platform/expiry records, documents, review acknowledgement, reporting/appeal cases and audited admin review. No copyright clearance or recognition scan is claimed.
-- Multiple private voice profiles with encrypted samples, one-use challenges, explicit consent, independent review, revocation/deletion and per-output voice selection. Original audio is the initial default.
-- Shared watermark/engagement layout, script-aware fonts, subtitle placement/size/color, owner Brand Kits and preserved prior outputs after failed renders.
-- Durable jobs, retries/leases, cooperative cancellation, per-user concurrency, private multipart cloud upload foundation, media/account deletion orchestration and configurable24h/72h cleanup preserving history/settings/voices.
+**Voice limits:** original audio and uploaded voiceovers work locally. Default Studio AI voices and personal voice cloning require an explicitly configured, validated private Linux/NVIDIA GPU service. They are disabled when unavailable; this is not a CPU voice-cloning product. No model weights or voice recordings are distributed. A script alone does not create narration or generate stock footage: supply your own recording and visual.
 
-## Start and learn
+## Requirements
 
-Existing local startup: `./start.sh`. Never expose local mode as a public authenticated service. Cloud templates are in `deploy/`; Linux/GPU execution still requires validation.
+- macOS Apple Silicon is the verified local platform. Ubuntu and Windows/WSL are assessed below, not certified.
+- Python 3.11–3.13 (3.13.14 verified), Node.js 22+ LTS recommended (26.13.1 used in this checkout), npm, FFmpeg with `libx264`, FFprobe, Cairo, HarfBuzz and FreeType.
+- At least 8 GB RAM; 16 GB recommended. CPU transcription/rendering can be slow. Metal acceleration is not promised.
+- Allow 6 GiB for installation, **10 GiB free recommended before small edits**, and additional space for source videos, outputs and caption workspaces. Admission checks reserve 2 GiB plus an estimated job workspace; long/large jobs may require much more.
+- Whisper downloads are explicit: tiny approximately 75 MB, base 142 MB, small 466 MB. Models remain in `~/.cache/whisper`; they are not bundled in Git.
 
-- [User guide](USER_GUIDE.md)
-- [Manual launch guide](MANUAL_DEPLOYMENT_GUIDE.md)
-- [Architecture](ARCHITECTURE.md)
-- [Setup/testing](SETUP.md)
-- [Deployment status](DEPLOYMENT.md)
-- [Progress and remaining acceptance](PROGRESS.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md)
+## macOS quick start
 
-Keep uploads, exported videos, private recordings, model weights, databases, secrets and license documents out of Git. Tests that use actual media require separately supplied authorized fixtures; they are not bundled as user videos. Do not push/deploy or provision paid services without the owner's approval.
+Install [Homebrew](https://brew.sh/) using its official instructions if needed, then:
+
+```bash
+brew install python@3.13 node@22 ffmpeg cairo harfbuzz freetype
+export PATH="$(brew --prefix python@3.13)/libexec/bin:$(brew --prefix node@22)/bin:$PATH"
+git clone https://github.com/hemu1196/creator-ai-studio.git
+cd creator-ai-studio
+git checkout codex/hemllm-v6
+./setup.sh
+./download-model.sh base
+./start.sh
+```
+
+Setup installs pinned dependencies; it does not download models or create cloud resources. Use `tiny` instead of `base` for a smaller/faster model and select **tiny** in the upload form. First installation requires Internet; subsequent local processing uses the cache. The branch command is temporary until the owner reviews and merges the release.
+
+Open **http://localhost:3000**, then:
+
+1. Choose **Studio**, select a creation mode and upload a small file you own.
+2. Choose your installed transcription model and language. Supply the requested rights declaration.
+3. Wait for analysis; open the project and review its permissions before export.
+4. Use **Customize** for trim/captions/watermarks/engagement, or the **Scene / long-form editor** for timeline editing. Save settings, then render to apply changes.
+5. Preview the finished video. Use **Download MP4** or **Download ZIP**. Download links are refreshed when clicked.
+6. For Script/Audio creation, supply a real narration recording and your image/video; review the recording. Script text must substantially match the recording.
+7. Use the job cancellation control when processing is no longer needed. Running Whisper inference can finish its current stage before cancellation takes effect.
+
+```bash
+./health-check.sh       # Backend and editor availability
+./stop.sh               # Stop only processes created by this launcher
+# Or press Ctrl+C in the ./start.sh terminal.
+./start.sh              # Restart, preserving projects
+```
+
+If a port is occupied, startup refuses to kill its owner. Logs are private local files in `.local-run/`; do not publish logs or signed media URLs. See [LOCAL_SETUP.md](LOCAL_SETUP.md) for details and [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for common errors.
+
+## Storage and privacy
+
+Projects and media are saved under `storage/`; SQLite uses `storage/creator_studio.db`. Private voice data and its encryption key use `private-data/`. Keep these directories together in a private backup. **Do not delete the database, originals, keys or models to recover space.** Local services bind to loopback and reject foreign Host/Origin requests. Single-user mode trusts people/software on the same computer; it is not suitable for public network hosting or shared untrusted accounts.
+
+Optional settings: copy `.env.example` to `.env.local`, edit the values, then restart. No environment file is required. `start.sh` ignores cloud database/auth/storage credentials and uses local SQLite. It never loads `deploy/.env.*.local`.
+
+```bash
+./cleanup.sh                         # Preview only; no files deleted
+./cleanup.sh --confirm FINGERPRINT    # Explicitly apply the still-current preview
+```
+
+The fingerprint comes from the preview, not this example. Cleanup only selects old **marked** render workspaces and optionally expired downloadable ZIP copies. Originals, saved projects, MP4 exports, unmarked old files, keys, models and databases are excluded. Defaults keep all existing files. `LOCAL_TEMP_CLEANUP=true` opts into automatic removal of newly created render workspaces after success/failure/cancellation. `LOCAL_TEMP_RETENTION_HOURS` controls preview age; `LOCAL_EXPORT_RETENTION_DAYS=0` keeps ZIPs indefinitely. Positive ZIP retention values only make copies eligible for explicitly confirmed cleanup. Project deletion buttons separately require confirmation. The Settings screen shows free disk, cached models, limits and a cleanup preview.
+
+Large jobs are rejected when estimated working space plus reserve exceeds free space. Encoded sizes vary: an estimate is not a filesystem quota, so other applications can still fill the disk during a job. Completed output replacement is atomic; failed rendering preserves the previous completed MP4.
+
+## Ubuntu and Windows
+
+Ubuntu native installation is **not tested in this release**. Expected prerequisites are Python 3.11–3.13, Node 22+, `ffmpeg`, `libcairo2`, `libharfbuzz0b` and `libfreetype6`; use the same setup/start scripts after installation. Linux ARM64 needs matching Torch/Numba/llvmlite wheels; a native ARM64 build has not been verified. Optional Docker files are retained as reference, not required or certified for this local release.
+
+Windows native operation is **not supported/verified** by the shell launcher. WSL2 Ubuntu is an experimental route, requiring the Ubuntu prerequisites and sufficient disk/RAM. macOS `say` is only used in the developer acceptance fixture generator, not a runtime dependency. Do not assume the optional GPU voice service runs on macOS or CPU-only Linux.
+
+## Verification and contributing
+
+```bash
+PYTHONPATH=backend backend/venv/bin/python -m pytest backend/tests -q
+(cd frontend && npm test)
+(cd frontend && BACKEND_URL=http://127.0.0.1:8000 npm run build -- --webpack)
+```
+
+Tests use an isolated SQLite database and storage. Small FFmpeg fixtures can be generated locally; larger speech acceptance fixtures are optional and not distributed. See [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and [LOCAL_RELEASE_REPORT.md](LOCAL_RELEASE_REPORT.md) for measured results and limitations. CI is manual (`workflow_dispatch`); Vercel automatic deployment is disabled for this development branch. No merge, visibility change or public release is automatic.
+
+## License and credits
+
+**No application open-source license has been selected.** Publication alone does not grant permission to redistribute/modify the application; the owner must approve a license before describing it as open source. Dependency licenses remain separate. Credits: OpenAI Whisper, FFmpeg, PyTorch, FastAPI, SQLAlchemy, Next.js/React, Pillow, HarfBuzz, FreeType and Google Noto. Bundled fonts include their SIL OFL notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Only install model weights you are entitled to use, and only process media/voices for which you have the necessary rights.

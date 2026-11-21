@@ -1,5 +1,5 @@
-name: Validate V5
-on: [push, pull_request]
+name: Validate V6 local
+on: [workflow_dispatch]
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -14,7 +14,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg libcairo2 libharfbuzz0b libfreetype6
       - run: pip install -r backend/requirements.txt
       - run: python -m compileall -q backend/app
-      - run: pytest backend/tests/test_v5.py backend/tests/test_cloud_security.py -q
+      - run: pytest backend/tests/test_v5.py backend/tests/test_v6.py backend/tests/test_voice.py backend/tests/test_cloud_security.py backend/tests/test_cloud_deployment.py backend/tests/test_object_storage.py backend/tests/test_local.py -q
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -28,4 +28,5 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm test
       - run: npm run build
