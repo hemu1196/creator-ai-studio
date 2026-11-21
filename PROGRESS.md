@@ -48,27 +48,57 @@
   - YouTube oEmbed metadata extraction (title, author, thumbnail) with legal & compliant guidance directing creators to export from YouTube Studio
   - Direct HTTPS media streaming import (`direct-url`) with content-type and size validation
 
+### 78 MB Large Video Upload Engine & Production Direct Upload (V4 Fix)
+- [x] **Root Cause Investigation**:
+  - Direct upload to FastAPI (`http://127.0.0.1:8000/api/upload`): Succeeded in ~1.0s (HTTP 200 OK).
+  - Upload via Next.js Proxy (`http://localhost:3000/api/upload`): Failed with HTTP 500 (`ECONNRESET`) after 30s because Next.js 16 applies a default 10MB limit on proxy/rewrite bodies (`DEFAULT_BODY_CLONE_SIZE_LIMIT = 10 * 1024 * 1024`). The proxy severed the connection while streaming a 78MB file, triggering socket hang-up.
+  - Upload to Vercel Showcase (`https://creator-ai-studio-6n8e.vercel.app/api/upload`): Failed with HTTP 413 `FUNCTION_PAYLOAD_TOO_LARGE` due to Vercel's hard 4.5 MB serverless execution limit.
+- [x] **Local Next.js Proxy Fix**:
+  - Configured `experimental.proxyClientMaxBodySize: 2147483648` (2 GB) and `experimental.proxyTimeout: 300000` (5 minutes) in `frontend/next.config.ts`.
+  - Streamed request body directly in App Router route handler `frontend/app/api/[...path]/route.ts` instead of in-memory buffering.
+  - Successfully verified uploads: 10 MB (9.88 MB), 78 MB (78.36 MB), and 200 MB (197.72 MB), all returning HTTP 200 OK.
+- [x] **End-to-End 78 MB Video Pipeline Verification**:
+  - Uploaded 78.36 MB video (`duration: 1070s`, 1080p, H.264/AAC).
+  - Background worker completed Whisper transcription, audio analysis, and highlight detection.
+  - Extracted 5 distinct clips (75.76s – 86.54s).
+  - Rendered 1080×1920 Full HD MP4 Short (4.16 MB) verified via FFprobe (`H.264`, `AAC`, `30 FPS`).
+- [x] **Frontend Progress & Actionable Feedback**:
+  - Implemented `uploadWithProgress` in `frontend/lib/api.ts` with `XMLHttpRequest` progress events showing uploaded bytes, total bytes, percent completed, and visual progress bar.
+  - Added explicit, user-friendly error messages intercepting HTTP 413, 500, 502, 503 instead of generic "Server returned 500".
+- [x] **Cryptographically Signed Direct Upload & Download Tickets**:
+  - Implemented `POST /api/upload/direct-ticket` generating HMAC-SHA256 signed tokens for direct browser-to-backend/storage uploads, bypassing cloud serverless body limits.
+  - Implemented `POST /api/upload/signed` validating HMAC token signature, timestamp expiration, rate limits, and 2GB quota.
+  - Implemented `GET /api/clips/{clip_id}/download-token` and `GET /api/clips/{clip_id}/download` for secure, signed MP4 downloads.
+
 ---
 
-## 2. Automated Test Suite (35/35 PASSED — 100%)
+## 2. Automated Test Suite (37/37 PASSED — 100%)
 
-1. **`backend/tests/test_multilingual.py` (9/9 PASSED)**
-   - `test_language_detection_and_supported`: Verified language codes, mappings, and script detection for Latin, Telugu, and Devanagari.
-   - `test_harfbuzz_telugu_text_shaping`: Verified complex Telugu conjuncts (*vattulu*) and negative x_offsets.
-   - `test_harfbuzz_hindi_text_shaping`: Verified Devanagari ligatures, virama, and valid glyph codepoints.
-   - `test_multilingual_caption_card_rendering`: Verified transparent 1080×1920 RGBA caption cards in Telugu, Hindi, and English.
-   - `test_multilingual_overlay_sequence_generation`: Verified multi-segment overlay timing concat files.
-   - `test_multilingual_highlight_detection`: Verified Telugu and Hindi hook keywords and native title generation.
-   - `test_multilingual_text_watermark`: Verified Telugu and Hindi text watermark overlays.
-   - `test_render_telugu_vertical_short_1080x1920`: Verified end-to-end 1080×1920 Full HD MP4 render with Telugu captions and watermark (ffprobe verified: 1080×1920 @ 30 FPS, H.264/AAC).
-   - `test_render_hindi_vertical_short_1080x1920`: Verified end-to-end 1080×1920 Full HD MP4 render with Hindi captions and watermark (ffprobe verified: 1080×1920 @ 30 FPS, H.264/AAC).
-2. **`backend/tests/test_pipeline.py` (12/12 PASSED)**
-3. **`backend/tests/test_api.py` (5/5 PASSED)**
+1. **`backend/tests/test_api.py` (7/7 PASSED)**
+   - `test_api_health`: Health check and status.
+   - `test_api_upload_video`: Direct multipart upload.
+   - `test_api_list_projects`: Project listing.
+   - `test_api_brand_kit_crud`: Brand kit creation and retrieval.
+   - `test_api_settings`: System settings and multilingual engine specifications.
+   - `test_direct_upload_ticket_and_signed_upload`: Validates signed ticket generation and authorized direct video upload.
+   - `test_signed_upload_invalid_token_rejected`: Rejects forged, expired, or tampered upload tokens with HTTP 403.
+2. **`backend/tests/test_multilingual.py` (9/9 PASSED)**
+3. **`backend/tests/test_pipeline.py` (12/12 PASSED)**
 4. **`backend/tests/test_long_video_acceptance.py` (5/5 PASSED)**
 5. **`backend/tests/test_url_importer.py` (4/4 PASSED)**
-- Total run time: **12.11s**, 35/35 passed with 0 failures.
+- Total run time: **14.93s**, 37/37 passed with 0 failures.
 
 ---
 
 ## 3. Frontend Production Build
 - `npm run build` in `frontend`: Compiled all 10 routes (including App Router `ƒ /api/[...path]` and multilingual pages) in **438ms** with 0 errors.
+
+## V5 implementation checkpoint — 21 November 2026
+
+Implemented: shared top-center watermark/CTA layout; full-duration social overlays; existing multilingual renderer reuse; safe-zone collision resolution; expanded branding styles and persistence; live branding preview; repaired hidden editor controls; accurate save/render failures; private cloud-mode authentication/ownership; signed R2 multipart uploads/downloads; PostgreSQL-capable migrations; database queue leases/retries/heartbeats; queued cancellation; account/history screens; API/worker container definitions. Existing playback/ZIP fixes and user data retained.
+
+Verified locally: two full-length Shorts from the existing real user source rendered with Telugu and Hindi watermark text; first/middle/final plus intermediate frames show branding and CTAs; H.264/AAC/yuv420p/1080×1920/30 FPS checked. Offline cryptographic two-user API tests and lease crash-recovery tests pass. These tests use test identities and do not establish external Supabase account acceptance.
+
+Pending/blocked by cloud approval and credentials: actual cloud resources, Docker/Linux validation, real PostgreSQL concurrency/migration tests, real R2 10/78/200 MB multipart transfers, external signup/email recovery, two hosted user accounts, mobile devices, cloud CPU benchmarks, Mac-off proof, SMTP/monitoring/billing alerts, backup restoration, production Vercel connection and final public deployment. Admin UI is an operational status summary rather than a complete user-management console. Running-job cancellation, automatic local-to-cloud account migration, arbitrary transcript retiming and exact live caption/blur preview remain limitations.
+
+This is an implementation checkpoint, not a declaration of production readiness. No paid resources, GitHub pushes or public deployments were performed.

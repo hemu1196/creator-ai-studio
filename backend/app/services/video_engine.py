@@ -111,7 +111,8 @@ def render_vertical_clip(
     segments: Optional[List[Dict[str, Any]]] = None,
     watermark_config: Optional[Dict[str, Any]] = None,
     resolution: str = "1080p",
-    fps: int = 30
+    fps: int = 30,
+    engagement_config: Optional[Dict[str, Any]] = None
 ) -> str:
     """
     Renders 9:16 vertical Short (1080x1920 or 720x1280) with:
@@ -123,6 +124,9 @@ def render_vertical_clip(
     target_w = 1080 if resolution == "1080p" else 720
     target_h = 1920 if resolution == "1080p" else 1280
 
+    import uuid
+    final_output = output_path
+    output_path = str(Path(output_path).with_name(Path(output_path).stem + "." + uuid.uuid4().hex + ".part.mp4"))
     clip_id_slug = Path(output_path).stem
     clip_temp_dir = TEMP_DIR / clip_id_slug
     clip_temp_dir.mkdir(parents=True, exist_ok=True)
@@ -202,6 +206,15 @@ def render_vertical_clip(
             filter_chains.append(f"{last_v}[{cap_idx}:v]overlay=0:0:shortest=1{next_v}")
             last_v = next_v
 
+    # Shared full-canvas social graphics are static and repeat through the entire clip.
+    from app.services.overlay_layout import engagement_layer
+    social, _ = engagement_layer(engagement_config, target_w, target_h)
+    if social.getbbox():
+        social_path = clip_temp_dir / "engagement.png"
+        social.save(social_path)
+        input_args.extend(["-i", str(social_path)])
+        filter_chains.append(f"{last_v}[{current_input_idx}:v]overlay=0:0:eof_action=repeat[v_social]")
+        last_v = "[v_social]"
     complex_filter = "; ".join(filter_chains)
 
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
@@ -220,12 +233,15 @@ def render_vertical_clip(
         "-r", str(fps),
         "-pix_fmt", "yuv420p",
         "-movflags", "+faststart",
+        "-t", str(duration),
         output_path
     ]
 
     res = run_command(cmd)
     if res.returncode != 0:
+        Path(output_path).unlink(missing_ok=True)
         raise RuntimeError(f"FFmpeg rendering failed: {res.stderr}")
+    os.replace(output_path, final_output)
 
     # Clean up temp frames
     try:
@@ -233,7 +249,7 @@ def render_vertical_clip(
     except Exception:
         pass
 
-    return output_path
+    return final_output
 
 def batch_zip_export(clip_paths: List[str], output_zip_path: str, project_title: str = "Creator AI Studio Shorts") -> str:
     """Create a ZIP file containing rendered MP4s and a summary manifest."""

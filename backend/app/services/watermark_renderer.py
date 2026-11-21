@@ -8,11 +8,23 @@ SAFE_SVG_TAGS = {"svg", "path", "g", "polygon", "polyline", "rect", "circle", "e
 DANGEROUS_PATTERNS = [re.compile(r"<script", re.IGNORECASE), re.compile(r"javascript:", re.IGNORECASE), re.compile(r"onload=", re.IGNORECASE), re.compile(r"onerror=", re.IGNORECASE)]
 
 def sanitize_svg(svg_content: str) -> str:
-    """Sanitize SVG content by stripping dangerous tags and scripts."""
-    for pattern in DANGEROUS_PATTERNS:
-        if pattern.search(svg_content):
-            raise ValueError("SVG contains unsafe elements or script tags.")
-    return svg_content
+    """Reject active content and external references, then normalize a strict SVG subset."""
+    import xml.etree.ElementTree as ET
+    if re.search(r"<!DOCTYPE|<!ENTITY|@import|url\s*\(|javascript:", svg_content, re.I):
+        raise ValueError("SVG external resources and entities are forbidden.")
+    root = ET.fromstring(svg_content)
+    nodes = list(root.iter())
+    if len(nodes) > 5000:
+        raise ValueError("SVG is too complex.")
+    for node in nodes:
+        tag = node.tag.split("}")[-1]
+        if tag not in SAFE_SVG_TAGS or tag in {"style", "text"}:
+            raise ValueError(f"Unsupported SVG element: {tag}")
+        for key, value in node.attrib.items():
+            name = key.split("}")[-1].lower()
+            if name.startswith("on") or name in {"href", "src"} or re.search(r"url\s*\(|javascript:|https?:|file:", value, re.I):
+                raise ValueError("Unsafe SVG attribute.")
+    return ET.tostring(root, encoding="unicode")
 
 def validate_image(image_path: str) -> Dict[str, Any]:
     """Validate image file, get dimensions, and check alpha channel."""
@@ -27,6 +39,10 @@ def validate_image(image_path: str) -> Dict[str, Any]:
         sanitize_svg(content)
         return {"width": 512, "height": 512, "has_alpha": True, "format": "svg"}
     
+    with Image.open(image_path) as img:
+        if img.width * img.height > 16_000_000:
+            raise ValueError("Logo dimensions exceed the 16 megapixel limit.")
+        img.verify()
     with Image.open(image_path) as img:
         has_alpha = img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info)
         return {
@@ -105,7 +121,7 @@ def calculate_watermark_positions(
         y = int(custom_norm_y * video_h)
         return str(x), str(y)
 
-    pos = (position_name or "top_right").lower().replace("-", "_")
+    pos = (position_name or "top_center").lower().replace("-", "_")
 
     # X positioning
     if "left" in pos:
@@ -143,120 +159,24 @@ def create_watermark_asset_image(
     with exact scaling, font rendering, background pill, and opacity.
     Returns (png_path, x_expr, y_expr) or None if no watermark.
     """
-    wm_type = config.get("type", "none").lower()
-    if wm_type == "none":
+    from app.services.overlay_layout import watermark_tile, watermark_rect
+    tile = watermark_tile(config, video_w, video_h)
+    if tile is None:
         return None
-
-    text = config.get("text", "").strip()
-    logo_path = config.get("logo_path")
-    scale = float(config.get("scale", 0.18))  # fraction of video width
-    opacity = float(config.get("opacity", 0.85))
-    color_hex = config.get("color", "#FFFFFF")
-    position = config.get("position", "top_right")
-    custom_norm_x = config.get("pos_x")
-    custom_norm_y = config.get("pos_y")
-
-    # Target maximum width for logo
-    target_logo_w = max(60, int(video_w * scale))
-
-    logo_img = None
-    if wm_type in ("logo", "both") and logo_path and os.path.exists(logo_path):
-        try:
-            raw_logo = Image.open(logo_path).convert("RGBA")
-            ratio = target_logo_w / float(raw_logo.width)
-            target_logo_h = max(20, int(raw_logo.height * ratio))
-            logo_img = raw_logo.resize((target_logo_w, target_logo_h), Image.Resampling.LANCZOS)
-        except Exception as e:
-            print(f"Warning: Failed to load logo {logo_path}: {e}")
-
-    # Text setup
-    font_size = max(18, int(target_logo_w * 0.22 if logo_img else video_w * 0.035))
-    font = get_font(font_size, text)
-    text_color = hex_to_rgba(color_hex, opacity)
-
-    if wm_type == "logo" and logo_img:
-        # Logo only
-        final_img = Image.new("RGBA", (logo_img.width + 20, logo_img.height + 20), (0, 0, 0, 0))
-        # Apply opacity to logo
-        r, g, b, a = logo_img.split()
-        a = a.point(lambda p: int(p * opacity))
-        logo_img.putalpha(a)
-        final_img.paste(logo_img, (10, 10), logo_img)
-
-    elif wm_type == "text" and text:
-        # Text only - with soft dark pill background for readability
-        dummy_img = Image.new("RGBA", (10, 10))
-        d_dummy = ImageDraw.Draw(dummy_img)
-        bbox = d_dummy.textbbox((0, 0), text, font=font)
-        text_w = bbox[2] - bbox[0]
-        text_h = bbox[3] - bbox[1]
-
-        pad_x = 24
-        pad_y = 14
-        canvas_w = text_w + pad_x * 2
-        canvas_h = text_h + pad_y * 2
-
-        final_img = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
-        d = ImageDraw.Draw(final_img)
-        
-        # Subtle dark pill background
-        pill_alpha = int(opacity * 130)
-        d.rounded_rectangle([0, 0, canvas_w - 1, canvas_h - 1], radius=canvas_h // 2, fill=(15, 15, 20, pill_alpha))
-        d.text((pad_x, pad_y - 2), text, font=font, fill=text_color)
-
-    elif wm_type == "both":
-        # Both logo and text
-        dummy_img = Image.new("RGBA", (10, 10))
-        d_dummy = ImageDraw.Draw(dummy_img)
-        bbox = d_dummy.textbbox((0, 0), text or "CREATOR", font=font)
-        text_w = bbox[2] - bbox[0] if text else 0
-        text_h = bbox[3] - bbox[1] if text else 0
-
-        logo_w = logo_img.width if logo_img else 0
-        logo_h = logo_img.height if logo_img else 0
-
-        pad_x = 20
-        pad_y = 12
-        spacing = 16 if (logo_w and text_w) else 0
-
-        content_w = logo_w + spacing + text_w
-        content_h = max(logo_h, text_h)
-
-        canvas_w = content_w + pad_x * 2
-        canvas_h = content_h + pad_y * 2
-
-        final_img = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
-        d = ImageDraw.Draw(final_img)
-
-        # Subtle translucent pill
-        pill_alpha = int(opacity * 140)
-        d.rounded_rectangle([0, 0, canvas_w - 1, canvas_h - 1], radius=max(12, canvas_h // 2), fill=(10, 10, 15, pill_alpha))
-
-        cur_x = pad_x
-        if logo_img:
-            r, g, b, a = logo_img.split()
-            a = a.point(lambda p: int(p * opacity))
-            logo_img.putalpha(a)
-            offset_y = (canvas_h - logo_img.height) // 2
-            final_img.paste(logo_img, (cur_x, offset_y), logo_img)
-            cur_x += logo_img.width + spacing
-
-        if text:
-            offset_y = (canvas_h - text_h) // 2 - 2
-            d.text((cur_x, offset_y), text, font=font, fill=text_color)
-
-    else:
-        return None
-
     Path(output_png_path).parent.mkdir(parents=True, exist_ok=True)
-    final_img.save(output_png_path, "PNG")
+    tile.save(output_png_path, "PNG")
+    x, y, _, _ = watermark_rect(config, tile, video_w, video_h)
+    return output_png_path, str(x), str(y)
 
-    x_expr, y_expr = calculate_watermark_positions(
-        position_name=position,
-        video_w=video_w,
-        video_h=video_h,
-        custom_norm_x=custom_norm_x,
-        custom_norm_y=custom_norm_y
-    )
 
-    return output_png_path, x_expr, y_expr
+def rasterize_svg(safe_content, output_path):
+    """Rasterize sanitized bytes in a bounded process; honor the installed macOS Cairo library."""
+    import sys
+    import subprocess
+    env = os.environ.copy()
+    if sys.platform == "darwin" and Path("/opt/homebrew/lib/libcairo.2.dylib").exists():
+        env["DYLD_FALLBACK_LIBRARY_PATH"] = "/opt/homebrew/lib:" + env.get("DYLD_FALLBACK_LIBRARY_PATH", "")
+    result = subprocess.run([sys.executable, "-m", "cairosvg", "-f", "png", "--output-width", "1024", "--output-height", "1024", "-o", str(output_path), "-"],
+        input=safe_content.encode(), capture_output=True, env=env, timeout=30)
+    if result.returncode:
+        raise ValueError("SVG rasterization failed. Check the SVG and Cairo installation.")

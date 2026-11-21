@@ -130,10 +130,37 @@ If your friend cannot install Tailscale, you can use a Cloudflare Tunnel:
 
 ---
 
-## 🛡 Production Security Checklist
+## 🛡 Production Security & Large Upload Checklist
 
 - [x] **No Secrets in Frontend**: Zero API keys or database tokens exposed in `NEXT_PUBLIC_` variables.
 - [x] **SSRF Protection**: Remote URL inspector validates hostnames and rejects private IP ranges (`127.0.0.1`, `10.0.0.0/8`, `192.168.0.0/16`, `169.254.169.254`).
 - [x] **SVG Sanitization**: Watermark uploads strip script execution and event handlers.
 - [x] **Content-Type Validation**: All frontend API calls check content-type to prevent unexpected HTML parsing errors.
 - [x] **Local Data Isolation**: Video uploads and database records are stored strictly in local storage (`storage/`), never pushed to Git.
+- [x] **Large Video Upload Handling**:
+  - Local proxy configured with `proxyClientMaxBodySize: 2147483648` (2GB) in `next.config.ts`, overcoming Next.js 16's default 10MB proxy cut-off.
+  - Vercel Serverless Function body limit (4.5 MB) documented. Production cloud setups bypass Vercel serverless proxy by requesting signed upload tickets (`POST /api/upload/direct-ticket`) and streaming directly to storage/backend.
+  - Cryptographic HMAC-SHA256 tokens guard signed upload endpoints and MP4 downloads with expiration timestamps and rate limits.
+
+## V5 cloud staging runbook — approval required before use
+
+No provisioning, push or deployment is authorized by this document. The implementation has not yet passed external cloud acceptance. Keep the existing Vercel showcase until those checks pass.
+
+Proposed small private pilot: DigitalOcean Basic 4 vCPU/8 GiB CPU VM running separate API and worker containers, Supabase Pro PostgreSQL/Auth, private Cloudflare R2 Standard bucket, existing Vercel frontend. Use one worker initially and measure real processing latency before scaling. No paid AI API or GPU is required for this pilot.
+
+Indicative published monthly rates checked 21 Nov 2026: DigitalOcean VM $48; weekly VM backups add about 20% if selected (verify checkout); Supabase Pro from $25; Vercel Pro $20/platform seat where required; R2 Standard $0.015/GB-month after 10 GB free storage, so 100 GB retained costs about $1.35 storage, excluding operations above free allowances. Estimated baseline including a $9.60 backup allowance is $103.95/month, before tax, SMTP, domain, excess usage and exchange rates. Proposed approval ceiling: US$120/month for staging; this is a budget, not a provider-enforced billing cap. Existing paid plans reduce incremental spend.
+
+Sources: https://www.digitalocean.com/pricing/droplets ; https://supabase.com/pricing ; https://developers.cloudflare.com/r2/pricing/ ; https://vercel.com/docs/plans/pro-plan . Prices can change. Cloud render performance and costs per processed minute have not been measured.
+
+After budget/provider authorization:
+1. Create a private Supabase project and configure verified-email signup, production SMTP, strong-password settings, exact Vercel account redirect URL and two independent authorized test accounts. Use asymmetric signing keys. Never put the database password or service-role key in frontend environment variables.
+2. Create a private R2 bucket, scoped S3 credentials, CORS from `deploy/r2-cors.json`, and abandoned-multipart lifecycle from `deploy/retention.json`. Do not enable public bucket access. Add retention for export objects only after agreeing a retention period; no existing user content should be expired silently.
+3. Provision the approved Linux CPU host. Install Docker/Compose and a TLS reverse proxy. Restrict inbound ports to 443 plus controlled administration; API port 8000 binds loopback in Compose. Set a real API hostname in `deploy/Caddyfile`.
+4. Copy `deploy/.env.cloud.example` to ignored `deploy/.env.cloud`; replace placeholders through the provider's secret settings. Use a random signing secret of at least 32 characters. Configure exact allowed emails/admin UUIDs and origin. Point `DATABASE_URL` to private PostgreSQL with TLS, using a dedicated API database role that owns the application tables. Never use the public anon key as a database credential.
+5. From deploy, build with `docker compose build`; start with `docker compose up -d`. API and worker share a persistent cache volume; originals, outputs and logos are durable private objects. Model weights are cached in a separate worker volume. **Docker is not installed on this Mac, so these containers have not been built or run here.** Linux dependency resolution and Postgres migration must be verified in staging before release.
+6. Verify authorization, RLS grants, storage policies, backups and recovery in staging. PostgreSQL tables are created/migrated additively; existing SQLite remains untouched. No automatic migration of local personal files into public accounts is performed. Take and test a SQLite backup before any separately approved import.
+7. Configure Vercel project branch `main`, Root Directory `frontend`, and frontend variables `NEXT_PUBLIC_CLOUD_MODE=true`, `NEXT_PUBLIC_API_URL=https://YOUR_API_HOST`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Public anon configuration is intentional; never expose service secrets. Large uploads and media bodies go directly to R2, not Vercel. Keep BACKEND_URL unset when using direct browser API calls, or point it to the same real HTTPS backend for small API requests. Do not put localhost in public variables.
+8. Request a separate approval for GitHub push and Vercel staging/production deployment. Do not force-push. Local Git author now uses the verified repository-owner GitHub noreply address; deployment authorization still depends on Vercel project permissions.
+9. Run real 10/78/200 MB direct uploads, cancel/resume/retry, two-account isolation, exact MP4/ZIP downloads, worker restart recovery, English/Telugu/Hindi/mixed speech, Safari/Chrome/mobile playback, and a run with the Mac off. Inspect first/middle/final/intermediate frames and filter timelines. Only remove showcase restrictions after this gate passes.
+
+Operations: `docker compose logs -f api worker`; restart only failed services with `docker compose restart SERVICE`. Check `/api/jobs` using authenticated requests and `/api/admin/status` as an explicitly configured admin. Backup PostgreSQL and test restoring into a separate project. Inspect the persistent cache and remove only unreferenced temporary files under a documented retention policy. Configure provider billing alerts, account quotas, SMTP and monitoring before opening invitations. No hard billing-cap enforcement or full running-job cancellation is claimed.

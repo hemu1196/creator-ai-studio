@@ -7,7 +7,7 @@ try:
     ssl_context = ssl.create_default_context(cafile=certifi.where())
     ssl._create_default_https_context = lambda: ssl_context
 except Exception:
-    ssl._create_default_https_context = ssl._create_unverified_context
+    pass  # Never disable certificate verification.
 
 import json
 from pathlib import Path
@@ -57,7 +57,7 @@ def detect_audio_language(audio_path: str, model_size: str = "base") -> Dict[str
         }
     except Exception as e:
         print(f"Warning: Whisper language detection fallback ({e})")
-        return {"language": "en", "confidence": 0.9, "is_supported": True}
+        raise RuntimeError("Whisper language detection failed.") from e
 
 def transcribe_audio(
     audio_path: str,
@@ -137,8 +137,8 @@ def transcribe_audio(
         }
 
     except Exception as e:
-        print(f"Warning: Whisper inference error ({e}). Using robust fallback segments.")
-        return generate_fallback_transcript(audio_path, language=language if language != "auto" else "en")
+        print(f"Whisper inference error ({e}). Processing failed.")
+        raise RuntimeError("Whisper transcription failed; no synthetic transcript was substituted.") from e
 
 def generate_fallback_transcript(audio_path: str, language: str = "en") -> Dict[str, Any]:
     """Generates synthetic timed segments for testing or silent audio in the requested language."""

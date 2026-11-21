@@ -1,0 +1,31 @@
+name: Validate V5
+on: [push, pull_request]
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: backend
+      CREATOR_STUDIO_STORAGE_DIR: /tmp/creator-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libcairo2 libharfbuzz0b libfreetype6
+      - run: pip install -r backend/requirements.txt
+      - run: python -m compileall -q backend/app
+      - run: pytest backend/tests/test_v5.py backend/tests/test_cloud_security.py -q
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build

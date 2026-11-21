@@ -1,6 +1,6 @@
 import datetime
 import uuid
-from sqlalchemy import Column, String, Integer, Float, DateTime, Text, Boolean, ForeignKey
+from sqlalchemy import Column, String, Integer, Float, DateTime, Text, Boolean, ForeignKey, BigInteger
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -8,6 +8,7 @@ def generate_uuid():
     return str(uuid.uuid4())
 
 class Project(Base):
+    owner_id = Column(String(128), nullable=True, index=True)
     __tablename__ = "projects"
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -37,6 +38,7 @@ class Project(Base):
     transcript = relationship("Transcript", back_populates="project", uselist=False, cascade="all, delete-orphan")
 
 class Transcript(Base):
+    owner_id = Column(String(128), nullable=True, index=True)
     __tablename__ = "transcripts"
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -51,6 +53,7 @@ class Transcript(Base):
     project = relationship("Project", back_populates="transcript")
 
 class Clip(Base):
+    owner_id = Column(String(128), nullable=True, index=True)
     __tablename__ = "clips"
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -79,6 +82,14 @@ class Clip(Base):
     watermark_type = Column(String(50), default="none")  # none, text, logo, both
     watermark_config_json = Column(Text, nullable=True)
 
+    engagement_config_json = Column(Text, nullable=True)
+
+    @property
+    def engagement_config(self):
+        import json
+        from app.services.overlay_layout import DEFAULT_ENGAGEMENT
+        return {**DEFAULT_ENGAGEMENT, **json.loads(self.engagement_config_json or "{}")}
+
     # Output paths
     thumbnail_path = Column(String(1024), nullable=True)
     preview_video_path = Column(String(1024), nullable=True)
@@ -91,7 +102,11 @@ class Clip(Base):
     project = relationship("Project", back_populates="clips")
 
     @staticmethod
-    def media_url(path):
+    def media_url(path, owner_id=None):
+        from app.security import cloud_mode
+        if cloud_mode() and path:
+            from app.services.object_storage import signed_get
+            return signed_get(path, owner_id)
         from pathlib import Path
         from urllib.parse import quote
         from app.config import STORAGE_DIR
@@ -106,18 +121,19 @@ class Clip(Base):
 
     @property
     def rendered_url(self):
-        url = self.media_url(self.rendered_video_path)
-        return f"{url}?v={self.updated_at.isoformat()}" if url and self.updated_at else url
+        url = self.media_url(self.rendered_video_path, self.owner_id)
+        return f"{url}?v={self.updated_at.isoformat()}" if url and self.updated_at and url.startswith("/storage/") else url
 
     @property
     def preview_url(self):
-        return self.media_url(self.project.source_path)
+        return self.media_url(self.project.source_path, self.owner_id)
 
     @property
     def thumbnail_url(self):
-        return self.media_url(self.thumbnail_path)
+        return self.media_url(self.thumbnail_path, self.owner_id)
 
 class BrandKit(Base):
+    owner_id = Column(String(128), nullable=True, index=True)
     __tablename__ = "brand_kits"
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -125,7 +141,7 @@ class BrandKit(Base):
     logo_path = Column(String(1024), nullable=True)
     text_watermark = Column(String(255), nullable=True)
     watermark_type = Column(String(50), default="both")  # none, logo, text, both
-    position = Column(String(50), default="top_right")  # 3x3 positions
+    position = Column(String(50), default="top_center")  # 3x3 positions
     pos_x = Column(Float, default=0.85)  # normalized 0-1
     pos_y = Column(Float, default=0.05)
     scale = Column(Float, default=0.18)  # relative to video width
@@ -139,10 +155,25 @@ class BrandKit(Base):
     brand_primary_color = Column(String(50), default="#FF0055")
     brand_secondary_color = Column(String(50), default="#00F0FF")
     is_default = Column(Boolean, default=False)
+    engagement_config_json = Column(Text, nullable=True)
+    watermark_style_json = Column(Text, nullable=True)
+
+    @property
+    def engagement_config(self):
+        import json
+        from app.services.overlay_layout import DEFAULT_ENGAGEMENT
+        return {**DEFAULT_ENGAGEMENT, **json.loads(self.engagement_config_json or "{}")}
+
+    @property
+    def watermark_style(self):
+        import json
+        return json.loads(self.watermark_style_json or "{}")
+
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
 class WatermarkAsset(Base):
+    owner_id = Column(String(128), nullable=True, index=True)
     __tablename__ = "watermark_assets"
 
     id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -155,7 +186,37 @@ class WatermarkAsset(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
 class ApplicationSetting(Base):
+    owner_id = Column(String(128), nullable=True, index=True)
     __tablename__ = "settings"
 
     key = Column(String(100), primary_key=True)
     value = Column(Text, nullable=False)
+
+
+class ProcessingJob(Base):
+    __tablename__ = "processing_jobs"
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    owner_id = Column(String(128), nullable=True, index=True)
+    kind = Column(String(30), nullable=False)
+    target_id = Column(String(36), nullable=False, index=True)
+    status = Column(String(30), default="queued", index=True)
+    attempts = Column(Integer, default=0)
+    worker_id = Column(String(36), nullable=True)
+    lease_until = Column(DateTime, nullable=True)
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+class UploadSession(Base):
+    __tablename__ = "upload_sessions"
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    owner_id = Column(String(128), nullable=True, index=True)
+    project_id = Column(String(36), nullable=False)
+    filename = Column(String(255), nullable=False)
+    file_size = Column(BigInteger, nullable=False)
+    object_key = Column(String(1024), nullable=False)
+    upload_id = Column(String(1024), nullable=False)
+    local_path = Column(String(1024), nullable=False)
+    settings_json = Column(Text, nullable=False)
+    status = Column(String(30), default="uploading")
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)

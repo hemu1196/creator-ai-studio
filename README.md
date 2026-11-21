@@ -70,3 +70,13 @@ PYTHONPATH=. ./venv/bin/pytest -v tests/
 - [SETUP.md](SETUP.md) — Detailed manual setup instructions
 - [ARCHITECTURE.md](ARCHITECTURE.md) — System architecture, multilingual pipeline, and data flow
 - [PROGRESS.md](PROGRESS.md) — Development milestones, test results, and verification report
+
+## V5 implementation status (21 November 2026)
+
+V4 playback, signed MP4 and ZIP fixes are retained. V5 adds shared HarfBuzz branding geometry, top-center watermark defaults, persistent Subscribe/Like graphics, safe-zone collision resolution, live branding PNG previews, per-clip/per-project settings and Brand Kit persistence. Original audio is retained. Outputs remain H.264/AAC, yuv420p, 30 FPS, 1080×1920 with faststart.
+
+Local mode remains the default. Existing SQLite data and videos are preserved. Cloud mode is implemented but **not deployed or accepted for production**. No public-cloud resources have been purchased; no GitHub push or Vercel deployment has been performed.
+
+Cloud code includes Supabase JWT/email verification, an explicit authorized-email list, tenant-scoped database operations, disabled static storage, private R2/S3 signed delivery, 16 MiB multipart uploads, retries/cancellation/resume, PostgreSQL-capable migrations and a durable database job queue with leases/heartbeats. See DEPLOYMENT.md for configuration and acceptance gates.
+
+The live editor previews branding on the source; final captions and blur framing are inspected using the rendered output. This is explicitly labelled in the UI. Default social graphics persist for the entire encoded duration; creators can explicitly disable them. No mandatory application watermark is added.

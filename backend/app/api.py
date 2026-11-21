@@ -87,6 +87,9 @@ def create_upload_ticket(
     Enforces server-side size quota (up to 2GB) and rate limits.
     Directs browser uploads straight to backend/storage, bypassing Vercel's 4.5MB limit.
     """
+    from app.security import cloud_mode
+    if cloud_mode():
+        raise HTTPException(409, "Use direct cloud multipart uploads.")
     client_ip = req.client.host if req.client else "unknown"
     check_upload_rate_limit(client_ip)
 
@@ -132,6 +135,9 @@ async def upload_signed_video(
     Accepts an authenticated direct/resumable upload using a signed ticket.
     Bypasses cloud serverless function limits for files from 10MB to 2GB.
     """
+    from app.security import cloud_mode
+    if cloud_mode():
+        raise HTTPException(409, "Use direct cloud multipart uploads.")
     project_id = verify_ticket_token(token)
 
     ext = Path(file.filename).suffix.lower()
@@ -202,6 +208,9 @@ async def upload_video(
     db: Session = Depends(get_db)
 ):
     """Uploads a video file and starts the multilingual AI clipping pipeline."""
+    from app.security import cloud_mode
+    if cloud_mode():
+        raise HTTPException(409, "Use direct cloud multipart uploads.")
     ext = Path(file.filename).suffix.lower()
     allowed_exts = [".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"]
     if ext not in allowed_exts:
@@ -288,6 +297,9 @@ async def inspect_url(payload: UrlInspectRequest):
 async def import_direct_url(payload: UrlImportRequest, db: Session = Depends(get_db)):
     """Downloads an authorized direct video stream and queues it for AI clipping."""
     project_id = str(uuid.uuid4())
+    from app.security import cloud_mode
+    if cloud_mode():
+        raise HTTPException(409, "Use direct cloud uploads for public processing.")
     try:
         dest_path = await download_authorized_media_url(payload.url, project_id)
         meta = ffprobe_metadata(dest_path)
@@ -357,6 +369,17 @@ def delete_project(project_id: str, db: Session = Depends(get_db)):
     if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
 
+    from app.security import cloud_mode
+    if cloud_mode():
+        from app.models import ProcessingJob, UploadSession
+        targets = [project.id] + [clip.id for clip in project.clips]
+        jobs = db.query(ProcessingJob).filter(ProcessingJob.target_id.in_(targets))
+        if jobs.filter(ProcessingJob.status == "running").first():
+            raise HTTPException(status_code=409, detail="Wait for active processing to finish before deleting this project.")
+        jobs.filter(ProcessingJob.status == "queued").update({ProcessingJob.status: "cancelled"}, synchronize_session=False)
+        from app.services.object_storage import remove_project_objects
+        remove_project_objects(project)
+        db.query(UploadSession).filter(UploadSession.project_id == project.id).update({UploadSession.status: "deleted"}, synchronize_session=False)
     if os.path.exists(project.source_path):
         try:
             os.remove(project.source_path)
@@ -460,6 +483,17 @@ def update_transcript(
 
     if payload.full_text is not None:
         transcript.full_text = payload.full_text
+        if payload.segments is None:
+            segments = json.loads(transcript.segments_json or "[]")
+            words = payload.full_text.split()
+            old_words = [w for seg in segments for w in seg.get("words", [])]
+            if len(words) != len(old_words):
+                raise HTTPException(status_code=422, detail="For timing-safe edits, keep the word count unchanged or submit corrected timed segments.")
+            for index, word in enumerate(old_words):
+                word["word"] = words[index]
+            for segment in segments:
+                segment["text"] = " ".join(w["word"] for w in segment.get("words", []))
+            transcript.segments_json = json.dumps(segments, ensure_ascii=False)
     if payload.segments is not None:
         transcript.segments_json = json.dumps(payload.segments)
     
@@ -482,6 +516,52 @@ def get_clip(clip_id: str, db: Session = Depends(get_db)):
 
     return clip
 
+def validate_logo_reference(path, db):
+    if path and not db.query(WatermarkAsset).filter(WatermarkAsset.file_path == path).first():
+        raise HTTPException(status_code=403, detail="Choose a logo uploaded to your account.")
+
+@router.post("/clips/{clip_id}/overlay-preview")
+def overlay_preview(clip_id: str, payload: ClipUpdate, db: Session = Depends(get_db)):
+    import base64
+    import io
+    from app.services.overlay_layout import compose_branding
+    clip = db.query(Clip).filter(Clip.id == clip_id).first()
+    if not clip:
+        raise HTTPException(status_code=404, detail="Clip not found.")
+    wm = payload.watermark_config.model_dump() if payload.watermark_config else json.loads(clip.watermark_config_json or '{"type":"none"}')
+    validate_logo_reference(wm.get("logo_path"), db)
+    social = payload.engagement_config.model_dump() if payload.engagement_config else clip.engagement_config
+    layer, layout = compose_branding(wm, social)
+    output = io.BytesIO(); layer.save(output, format="PNG")
+    from PIL import Image
+    images = {}
+    for name, names in [("watermark_image", {"watermark"}), ("social_image", {"subscribe", "like"})]:
+        frame = Image.new("RGBA", layer.size)
+        for key, rect in layout["rects"].items():
+            if key in names:
+                x,y,w,h = rect
+                frame.alpha_composite(layer.crop((x,y,x+w,y+h)), (x,y))
+        png = io.BytesIO(); frame.save(png, format="PNG")
+        images[name] = "data:image/png;base64," + base64.b64encode(png.getvalue()).decode()
+    return {"image": "data:image/png;base64," + base64.b64encode(output.getvalue()).decode(), "layout": layout, **images}
+
+@router.post("/projects/{project_id}/apply-overlays")
+def apply_overlays(project_id: str, payload: ClipUpdate, db: Session = Depends(get_db)):
+    project = db.query(Project).filter(Project.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    if payload.watermark_config:
+        validate_logo_reference(payload.watermark_config.logo_path, db)
+    for clip in project.clips:
+        if payload.watermark_config:
+            clip.watermark_config_json = payload.watermark_config.model_dump_json()
+            clip.watermark_type = payload.watermark_config.type
+        if payload.engagement_config:
+            clip.engagement_config_json = payload.engagement_config.model_dump_json()
+        clip.status = "suggested"
+    db.commit()
+    return {"message": f"Saved branding to {len(project.clips)} clips. Render to export the changes."}
+
 @router.patch("/clips/{clip_id}", response_model=ClipResponse)
 def update_clip(clip_id: str, payload: ClipUpdate, db: Session = Depends(get_db)):
     """Update clip metadata, trimming, framing, watermark, or captions."""
@@ -489,6 +569,11 @@ def update_clip(clip_id: str, payload: ClipUpdate, db: Session = Depends(get_db)
     if not clip:
         raise HTTPException(status_code=404, detail="Clip not found.")
 
+    proposed_start = payload.start_time if payload.start_time is not None else clip.start_time
+    proposed_end = payload.end_time if payload.end_time is not None else clip.end_time
+    if proposed_start < 0 or proposed_end <= proposed_start or (clip.project.duration > 0 and proposed_end > clip.project.duration):
+        raise HTTPException(status_code=422, detail="Trim boundaries must be inside the source video.")
+    clip.duration = round(proposed_end - proposed_start, 2)
     if payload.title is not None:
         clip.title = payload.title
     if payload.description is not None:
@@ -506,7 +591,10 @@ def update_clip(clip_id: str, payload: ClipUpdate, db: Session = Depends(get_db)
         clip.caption_preset = payload.caption_preset
     if payload.render_resolution is not None:
         clip.render_resolution = payload.render_resolution
+    if payload.engagement_config is not None:
+        clip.engagement_config_json = payload.engagement_config.model_dump_json()
     if payload.watermark_config is not None:
+        validate_logo_reference(payload.watermark_config.logo_path, db)
         clip.watermark_type = payload.watermark_config.type
         clip.watermark_config_json = json.dumps(payload.watermark_config.model_dump())
 
@@ -544,6 +632,10 @@ def get_clip_download_token(clip_id: str, db: Session = Depends(get_db)):
 
     if not clip.rendered_url:
         raise HTTPException(status_code=404, detail="Render this clip before downloading.")
+    from app.security import cloud_mode
+    if cloud_mode():
+        from app.services.object_storage import signed_get
+        return {"clip_id":clip_id,"download_url":signed_get(clip.rendered_video_path, clip.owner_id, f"{clip_id}.mp4"),"expires_at":int(time.time())+900}
     expires_at = int(time.time()) + 3600  # 1 hour
     sig = hmac.new(SECRET_UPLOAD_KEY.encode(), f"dl:{clip_id}:{expires_at}".encode(), hashlib.sha256).hexdigest()
     token = f"{clip_id}.{expires_at}.{sig}"
@@ -606,9 +698,10 @@ def render_all_clips(project_id: str, db: Session = Depends(get_db)):
 
     for clip in project.clips:
         clip.status = "rendering"
-        dispatch_clip_render(clip.id)
 
     db.commit()
+    for clip in project.clips:
+        dispatch_clip_render(clip.id)
     return {"message": f"Queued {len(project.clips)} clips for rendering."}
 
 @router.api_route("/projects/{project_id}/export-zip", methods=["GET", "HEAD"])
@@ -618,7 +711,7 @@ def export_project_zip(project_id: str, db: Session = Depends(get_db)):
     if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
 
-    rendered_clips = [c.rendered_video_path for c in project.clips if c.rendered_video_path and os.path.exists(c.rendered_video_path)]
+    rendered_clips = [c.rendered_video_path for c in project.clips if c.status == "rendered" and c.rendered_video_path and os.path.exists(c.rendered_video_path)]
     if not rendered_clips:
         raise HTTPException(status_code=400, detail="No rendered videos found. Please render clips first.")
 
@@ -638,18 +731,27 @@ def export_project_zip(project_id: str, db: Session = Depends(get_db)):
 async def upload_watermark_logo(file: UploadFile = File(...), db: Session = Depends(get_db)):
     """Uploads and validates a creator logo (PNG, transparent PNG, JPEG, safe SVG)."""
     ext = Path(file.filename).suffix.lower()
-    if ext not in [".png", ".jpg", ".jpeg", ".svg"]:
-        raise HTTPException(status_code=400, detail="Only PNG, JPEG, and SVG images are supported.")
+    if ext not in [".png", ".jpg", ".jpeg", ".webp", ".svg"]:
+        raise HTTPException(status_code=400, detail="Only PNG, WebP, JPEG, and sanitized SVG images are supported.")
 
     asset_id = str(uuid.uuid4())
     save_path = WATERMARKS_DIR / f"{asset_id}{ext}"
 
-    content = await file.read()
+    content = await file.read(10 * 1024 * 1024 + 1)
+    if len(content) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Logo must be under 10 MB.")
     with open(save_path, "wb") as f:
         f.write(content)
 
     try:
         val = validate_image(str(save_path))
+        if ext == ".svg":
+            from app.services.watermark_renderer import sanitize_svg, rasterize_svg
+            safe_svg = sanitize_svg(content.decode("utf-8"))
+            png_path = save_path.with_suffix(".png")
+            rasterize_svg(safe_svg, png_path)
+            save_path.unlink(); save_path = png_path
+            val = validate_image(str(save_path))
     except Exception as e:
         save_path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=f"Image validation failed: {e}")
@@ -665,12 +767,16 @@ async def upload_watermark_logo(file: UploadFile = File(...), db: Session = Depe
     )
     db.add(asset)
     db.commit()
+    from app.security import cloud_mode
+    if cloud_mode():
+        from app.services.object_storage import publish
+        publish(str(save_path), asset.owner_id, "image/png" if save_path.suffix==".png" else "image/"+val["format"])
 
     return {
         "asset_id": asset.id,
         "filename": file.filename,
         "logo_path": str(save_path),
-        "preview_url": f"/storage/watermarks/{save_path.name}",
+        "preview_url": Clip.media_url(str(save_path), asset.owner_id),
         "width": val["width"],
         "height": val["height"],
         "has_alpha": val["has_alpha"]
@@ -687,7 +793,11 @@ def create_brand_kit(payload: BrandKitCreate, db: Session = Depends(get_db)):
     if payload.is_default:
         db.query(BrandKit).update({BrandKit.is_default: False})
 
-    bk = BrandKit(**payload.model_dump())
+    values = payload.model_dump()
+    validate_logo_reference(values.get("logo_path"), db)
+    values["engagement_config_json"] = json.dumps(values.pop("engagement_config"))
+    values["watermark_style_json"] = json.dumps(values.pop("watermark_style"))
+    bk = BrandKit(**values)
     db.add(bk)
     db.commit()
     db.refresh(bk)
@@ -700,7 +810,13 @@ def update_brand_kit(kit_id: str, payload: BrandKitCreate, db: Session = Depends
     if not bk:
         raise HTTPException(status_code=404, detail="Brand kit not found.")
 
-    for k, v in payload.model_dump().items():
+    values = payload.model_dump()
+    validate_logo_reference(values.get("logo_path"), db)
+    values["engagement_config_json"] = json.dumps(values.pop("engagement_config"))
+    values["watermark_style_json"] = json.dumps(values.pop("watermark_style"))
+    if payload.is_default:
+        db.query(BrandKit).filter(BrandKit.id != bk.id).update({BrandKit.is_default: False})
+    for k, v in values.items():
         setattr(bk, k, v)
 
     db.commit()
@@ -733,6 +849,7 @@ def apply_brand_kit_to_project(
         raise HTTPException(status_code=404, detail="Brand kit not found.")
 
     wm_config = {
+        **bk.watermark_style,
         "type": bk.watermark_type,
         "logo_path": bk.logo_path,
         "text": bk.text_watermark or "",
@@ -751,6 +868,8 @@ def apply_brand_kit_to_project(
     for clip in project.clips:
         clip.watermark_type = bk.watermark_type
         clip.watermark_config_json = json.dumps(wm_config)
+        clip.engagement_config_json = json.dumps(bk.engagement_config)
+        clip.status = "suggested"
         clip.caption_preset = bk.caption_preset
 
     db.commit()

@@ -1,0 +1,9 @@
+.git
+**/venv
+**/node_modules
+**/.next
+storage
+screenshots
+.env
+**/.env*
+**/__pycache__

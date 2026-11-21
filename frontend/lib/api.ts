@@ -1,3 +1,4 @@
+import { accessToken } from "./auth";
 /**
  * Centralized, Environment-Aware API Client for Creator AI Studio
  * Handles local development, private remote deployments, and Vercel showcase mode.
@@ -50,8 +51,12 @@ export async function safeFetch<T = any>(
   const signal = options.signal ? options.signal : controller.signal;
 
   try {
+    const token = await accessToken();
+    const headers = new Headers(options.headers);
+    if (token) headers.set("Authorization", `Bearer ${token}`);
     const res = await fetch(url, {
       ...options,
+      headers,
       signal,
     });
 
@@ -241,7 +246,10 @@ export function uploadWithProgress<T = any>(
       });
     };
 
-    xhr.send(formData);
+    accessToken().then(token => {
+      if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.send(formData);
+    }).catch(() => resolve({ok: false, status: 401, data: null, error: "Please sign in again."}));
   });
 }
 
@@ -299,5 +307,11 @@ export function mediaUrl(path: string): string {
 export async function downloadClip(clipId: string): Promise<void> {
   const result = await safeFetch<{ download_url: string }>(`/api/clips/${clipId}/download-token`);
   if (!result.ok || !result.data) throw new Error(result.error || "Unable to prepare download.");
+  window.location.assign(mediaUrl(result.data.download_url));
+}
+
+export async function downloadZip(projectId: string): Promise<void> {
+  const result=await api.post<{download_url:string}>(`/api/projects/${projectId}/export-ticket`);
+  if (!result.ok || !result.data) throw new Error(result.error || "Unable to prepare ZIP.");
   window.location.assign(mediaUrl(result.data.download_url));
 }

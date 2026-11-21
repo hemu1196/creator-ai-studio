@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   experimental: {
     proxyClientMaxBodySize: 2147483648, // 2GB body size limit for proxy rewrites
     proxyTimeout: 300000, // 5 minutes timeout for large file streaming

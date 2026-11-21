@@ -50,3 +50,8 @@ uharfbuzz==0.57.0
 urllib3==2.8.0
 uvicorn==0.54.0
 whisper-timestamped==1.15.9
+
+CairoSVG==2.9.1
+boto3==1.44.9
+PyJWT[crypto]==2.15.1
+psycopg[binary]==3.3.9

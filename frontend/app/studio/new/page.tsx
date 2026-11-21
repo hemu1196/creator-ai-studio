@@ -7,11 +7,13 @@ import {
   AlertCircle, Palette, ArrowRight, Shield, Layers, Link as LinkIcon,
   Globe, Info
 } from "lucide-react";
+import { uploadCloudVideo } from "@/lib/cloud-upload";
 import { api, safeFetch, uploadWithProgress } from "@/lib/api";
 
 export default function StudioNewPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cloudUploadController = useRef<AbortController | null>(null);
 
   // Mode: "easy" vs "advanced"
   const [mode, setMode] = useState<"easy" | "advanced">("easy");
@@ -118,6 +120,11 @@ export default function StudioNewPage() {
         setUploadProgress(0);
         setUploadStats(`0 MB / ${(file.size / (1024 * 1024)).toFixed(1)} MB`);
 
+        if (process.env.NEXT_PUBLIC_CLOUD_MODE === "true") {
+          const controller = new AbortController(); cloudUploadController.current = controller;
+          const data = await uploadCloudVideo(file,{title:title||file.name,language,transcription_model:transcriptionModel,shorts_count:shortsCount},setUploadProgress,controller.signal);
+          router.push(`/projects/${data.project_id}/processing`); return;
+        }
         const formData = new FormData();
         formData.append("file", file);
         formData.append("title", title || file.name);
@@ -172,6 +179,7 @@ export default function StudioNewPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+      {isSubmitting && process.env.NEXT_PUBLIC_CLOUD_MODE === "true" && <button className="saas-btn-secondary" onClick={()=>cloudUploadController.current?.abort()}>Cancel upload</button>}
       {/* Header & Mode Switcher */}
       <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center">
         <div>

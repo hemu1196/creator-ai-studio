@@ -55,3 +55,13 @@ cd /Users/hemachandra/creator/backend
 PYTHONPATH=. ./venv/bin/pytest -v tests/
 ```
 All 35 pipeline, multilingual shaping, API, and acceptance tests will execute and verify FFprobe metadata, vertical reframing, complex Telugu/Hindi text shaping, caption overlays, watermarking, and ZIP batch export.
+
+## V5 local setup
+
+Keep the existing `./start.sh` workflow. Install updated backend requirements using `backend/venv/bin/pip install -r backend/requirements.txt` and frontend packages using `npm ci` inside frontend. Cairo is needed for sanitized SVG conversion (`brew install cairo` on macOS if absent); Linux container dependencies are in Dockerfile. Noto Telugu/Devanagari fonts and HarfBuzz/FreeType are reused.
+
+Optional environment variables: `CREATOR_STUDIO_STORAGE_DIR` selects a separate data directory for tests; `FFMPEG_PATH`/`FFPROBE_PATH` override PATH discovery. The default data folder remains this checkout's `storage/`. Never point test suites at a production database.
+
+Regression command: `CREATOR_STUDIO_STORAGE_DIR=/tmp/creator-v5-suite PYTHONPATH=backend backend/venv/bin/pytest backend/tests -q`. Some pre-existing media tests reference fixture/output files under the original Mac checkout and are not portable to a clean Linux machine. The new geometry/security tests do not require those fixtures. Build: `cd frontend && npm run build`.
+
+No synthetic transcript is substituted when Whisper fails. A failed model download/inference now fails the job explicitly. Timing-safe text corrections keep word counts, or the API accepts corrected timed segments; arbitrary text insertion needs retiming before caption export.

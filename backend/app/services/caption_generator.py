@@ -185,6 +185,10 @@ def render_harfbuzz_caption_card(
         })
         total_w += w_width + (space_w if idx < len(word_texts) - 1 else 0)
 
+    if total_w > video_w * 0.88 and font_size > 12:
+        smaller = {**preset, "font_size": max(12, int(font_size * video_w * 0.86 / total_w))}
+        return render_harfbuzz_caption_card(word_texts, active_idx, font_path, smaller, video_w, video_h)
+
     frame = Image.new("RGBA", (video_w, video_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(frame)
 
@@ -243,7 +247,9 @@ def build_caption_overlay_sequence(
     generates an FFmpeg concat demuxer text file for seamless burning.
     Supports English, Telugu, Hindi, and mixed-language scripts with HarfBuzz.
     """
-    preset = CAPTION_PRESETS.get(preset_name, CAPTION_PRESETS["Modern Pop"])
+    preset = dict(CAPTION_PRESETS.get(preset_name, CAPTION_PRESETS["Modern Pop"]))
+    preset["font_size"] = round(preset["font_size"] * video_w / 1080)
+    preset["y_position"] = round(video_h * 0.735)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Blank transparent frame for silent gaps

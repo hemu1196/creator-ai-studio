@@ -28,6 +28,7 @@ export default function Navbar() {
     { href: "/dashboard", label: "Projects", icon: FolderGit2 },
     { href: "/brand-kit", label: "Brand Kit", icon: Palette },
     { href: "/settings", label: "Settings", icon: Settings },
+    { href: "/account", label: "Account", icon: ShieldCheck },
   ];
 
   return (

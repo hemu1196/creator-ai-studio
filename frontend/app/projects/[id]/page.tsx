@@ -1,6 +1,6 @@
 "use client";
 
-import { downloadClip, mediaUrl } from "@/lib/api";
+import { downloadClip, downloadZip, mediaUrl } from "@/lib/api";
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -236,6 +236,13 @@ export default function ClipResultsPage() {
           {anyRendered && (
             <a
               href={mediaUrl(`/api/projects/${id}/export-zip`)}
+              onClick={async event => {
+                event.preventDefault();
+                const link=event.currentTarget; link.textContent="Preparing ZIP…";
+                try { await downloadZip(String(id)); }
+                catch(error) { window.alert(error instanceof Error ? error.message : "ZIP export failed."); }
+                finally { link.textContent="Download ZIP"; }
+              }}
               download
               className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-emerald-500/20 hover:opacity-95 transition no-underline"
             >

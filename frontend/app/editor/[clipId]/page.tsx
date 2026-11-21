@@ -8,6 +8,7 @@ import {
   Palette, Sliders, Video, CheckCircle, RefreshCw, Layers, Shield,
   Globe
 } from "lucide-react";
+import SocialOverlayControls, { defaultEngagement } from "@/components/SocialOverlayControls";
 import { api, safeFetch, mediaUrl, downloadClip } from "@/lib/api";
 
 export default function ClipEditorPage() {
@@ -32,16 +33,36 @@ export default function ClipEditorPage() {
 
   // Watermark Studio state
   const [watermarkType, setWatermarkType] = useState<"none" | "text" | "logo" | "both">("none");
-  const [watermarkText, setWatermarkText] = useState("@CreatorStudio");
+  const [watermarkText, setWatermarkText] = useState("");
   const [watermarkLogoPath, setWatermarkLogoPath] = useState<string | null>(null);
   const [watermarkLogoPreview, setWatermarkLogoPreview] = useState<string | null>(null);
-  const [watermarkPosition, setWatermarkPosition] = useState("top_right");
+  const [watermarkPosition, setWatermarkPosition] = useState("top_center");
   const [watermarkScale, setWatermarkScale] = useState(0.18);
   const [watermarkOpacity, setWatermarkOpacity] = useState(0.85);
   const [watermarkColor, setWatermarkColor] = useState("#FFFFFF");
   const [watermarkTiming, setWatermarkTiming] = useState("entire");
   const [timingStart, setTimingStart] = useState(0);
   const [timingEnd, setTimingEnd] = useState(0);
+
+  const [engagement, setEngagement] = useState(defaultEngagement);
+  const [watermarkStyle, setWatermarkStyle] = useState<any>({ shadow: false, shadow_opacity: 0.4, background_color: "#111827", background_opacity: 0.55, radius: 24, border_width: 0, border_color: "#ffffff", max_width: 0.84, max_height: 0.13, padding: 16, top_margin: 0.045, offset_x: 0, offset_y: 0 });
+  const [overlayPreview, setOverlayPreview] = useState<string | null>(null);
+  const [watermarkPreview, setWatermarkPreview] = useState<string | null>(null);
+  const [liveBranding, setLiveBranding] = useState(true);
+  const [previewError, setPreviewError] = useState("");
+  const watermark = { ...watermarkStyle, type: watermarkType, text: watermarkText, logo_path: watermarkLogoPath, position: watermarkPosition, scale: watermarkScale, opacity: watermarkOpacity, color: watermarkColor, timing_mode: watermarkTiming, timing_start: timingStart, timing_end: timingEnd };
+  const watermarkSignature = JSON.stringify(watermark);
+  const engagementSignature = JSON.stringify(engagement);
+  useEffect(() => {
+    if (!clipId || !clip) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      const res = await safeFetch<any>(`/api/clips/${clipId}/overlay-preview`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({watermark_config: JSON.parse(watermarkSignature), engagement_config: JSON.parse(engagementSignature)}), signal: controller.signal });
+      if (res.ok) { setOverlayPreview(res.data.social_image); setWatermarkPreview(res.data.watermark_image); setPreviewError(""); }
+      else if (!controller.signal.aborted) setPreviewError(res.error || "Preview unavailable");
+    }, 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [clipId, !!clip, watermarkSignature, engagementSignature]);
 
   // Playback state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -59,6 +80,7 @@ export default function ClipEditorPage() {
       if (!res.ok) throw new Error(res.error || "Clip not found.");
       const data = res.data;
       setClip(data);
+      setEngagement({...defaultEngagement,...data.engagement_config});
 
       setTitle(data.title);
       setStartTime(data.start_time);
@@ -78,12 +100,13 @@ export default function ClipEditorPage() {
 
       if (data.watermark_config) {
         const wm = data.watermark_config;
+        setWatermarkStyle((previous: any) => ({...previous,...wm}));
         setWatermarkType(wm.type || "none");
         setWatermarkText(wm.text || "");
         setWatermarkLogoPath(wm.logo_path || null);
-        setWatermarkPosition(wm.position || "top_right");
+        setWatermarkPosition(wm.position || "top_center");
         setWatermarkScale(wm.scale || 0.18);
-        setWatermarkOpacity(wm.opacity || 0.85);
+        setWatermarkOpacity(wm.opacity ?? 0.85);
         setWatermarkColor(wm.color || "#FFFFFF");
         setWatermarkTiming(wm.timing_mode || "entire");
       }
@@ -117,8 +140,8 @@ export default function ClipEditorPage() {
     fetchClip();
   }, [clipId]);
 
-  const previewStart = clip?.rendered_url ? 0 : startTime;
-  const previewEnd = clip?.rendered_url ? endTime - startTime : endTime;
+  const previewStart = clip?.rendered_url && !liveBranding ? 0 : startTime;
+  const previewEnd = clip?.rendered_url && !liveBranding ? endTime - startTime : endTime;
 
   const handleTimeUpdate = () => {
     if (!videoRef.current) return;
@@ -180,18 +203,8 @@ export default function ClipEditorPage() {
       framing_style: framingStyle,
       caption_preset: captionPreset,
       render_resolution: resolution,
-      watermark_config: {
-        type: watermarkType,
-        text: watermarkText,
-        logo_path: watermarkLogoPath,
-        position: watermarkPosition,
-        scale: watermarkScale,
-        opacity: watermarkOpacity,
-        color: watermarkColor,
-        timing_mode: watermarkTiming,
-        timing_start: timingStart,
-        timing_end: timingEnd || (endTime - startTime),
-      },
+      watermark_config: watermark,
+      engagement_config: engagement,
     };
 
     try {
@@ -203,31 +216,37 @@ export default function ClipEditorPage() {
       if (!res.ok) throw new Error(res.error || "Failed to save changes.");
       setSaveMessage("Saved!");
       setTimeout(() => setSaveMessage(null), 3000);
-      fetchClip();
+      await fetchClip();
+      return true;
     } catch (err) {
-      console.error(err);
+      setSaveMessage(err instanceof Error ? err.message : "Unable to save settings.");
+      return false;
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleRender = async () => {
-    await handleSave();
+    if (!await handleSave()) return;
     setIsRendering(true);
 
     try {
-      await api.post(`/api/clips/${clipId}/render`);
+      const started = await api.post(`/api/clips/${clipId}/render`);
+      if (!started.ok) throw new Error(started.error || "Rendering could not start.");
       const checkInterval = setInterval(async () => {
         const res = await api.get(`/api/clips/${clipId}`);
         const d = res.data;
-        if (d?.status === "rendered") {
+        if (!res.ok || d?.status === "failed") {
+          setIsRendering(false); clearInterval(checkInterval); setSaveMessage(res.error || "Rendering failed. Please retry.");
+        } else if (d?.status === "rendered") {
           setIsRendering(false);
           clearInterval(checkInterval);
+          setLiveBranding(false);
           fetchClip();
         }
       }, 2000);
     } catch (err) {
-      console.error(err);
+      setSaveMessage(err instanceof Error ? err.message : "Rendering failed.");
       setIsRendering(false);
     }
   };
@@ -237,7 +256,7 @@ export default function ClipEditorPage() {
     if (!brandName) return;
 
     try {
-      await api.post("/api/brand-kits", {
+      const savedKit = await api.post("/api/brand-kits", {
         name: brandName,
         logo_path: watermarkLogoPath,
         text_watermark: watermarkText,
@@ -247,9 +266,12 @@ export default function ClipEditorPage() {
         opacity: watermarkOpacity,
         color: watermarkColor,
         timing_mode: watermarkTiming,
+        watermark_style: watermarkStyle,
+        engagement_config: engagement,
         caption_preset: captionPreset,
         is_default: false,
       });
+      if (!savedKit.ok) throw new Error(savedKit.error || "Unable to save Brand Kit.");
       alert(`Brand Kit "${brandName}" saved successfully! Available in all projects.`);
     } catch (err) {
       console.error(err);
@@ -359,7 +381,8 @@ export default function ClipEditorPage() {
             {/* Native Video Stream */}
             <video
               ref={videoRef}
-              src={clip?.rendered_url || clip?.preview_url ? mediaUrl(clip.rendered_url || clip.preview_url) : undefined}
+              src={liveBranding ? (clip?.preview_url ? mediaUrl(clip.preview_url) : undefined) : (clip?.rendered_url ? mediaUrl(clip.rendered_url) : undefined)}
+              onLoadedMetadata={() => { if (videoRef.current) videoRef.current.currentTime = previewStart; }}
               controls
               playsInline
               onPlay={() => setIsPlaying(true)}
@@ -369,36 +392,14 @@ export default function ClipEditorPage() {
               className={`h-full w-full ${framingStyle === "center" ? "object-cover" : "object-contain bg-black/90"}`}
             />
 
-            {/* LIVE WATERMARK OVERLAY PREVIEW */}
-            {!clip?.rendered_url && watermarkType !== "none" && (
-              <div
-                className={`pointer-events-none absolute ${positionClasses[watermarkPosition] || "top-4 right-4"} flex items-center gap-2 rounded-full px-3 py-1.5 backdrop-blur-md shadow-md border border-white/20`}
-                style={{
-                  backgroundColor: "rgba(10, 10, 15, 0.7)",
-                  opacity: watermarkOpacity,
-                }}
-              >
-                {(watermarkType === "logo" || watermarkType === "both") && (watermarkLogoPreview || watermarkLogoPath) && (
-                  <img
-                    src={watermarkLogoPreview || `/storage/watermarks/${watermarkLogoPath?.split("/").pop()}`}
-                    alt="Logo"
-                    className="h-5 w-auto object-contain"
-                  />
-                )}
-                {(watermarkType === "text" || watermarkType === "both") && watermarkText && (
-                  <span
-                    className="text-xs font-bold"
-                    style={{ color: watermarkColor }}
-                  >
-                    {watermarkText}
-                  </span>
-                )}
-              </div>
-            )}
-
+            {liveBranding && overlayPreview && <img src={overlayPreview} alt="Social engagement preview" className="pointer-events-none absolute inset-0 h-full w-full" />}
+            {liveBranding && watermarkPreview && (watermarkTiming === "entire" || (watermarkTiming === "intro" && currentTime-startTime<=5) || (watermarkTiming === "outro" && currentTime>=endTime-5) || (watermarkTiming === "custom" && currentTime-startTime>=timingStart && currentTime-startTime<=timingEnd)) && <img src={watermarkPreview} alt="Watermark preview" className="pointer-events-none absolute inset-0 h-full w-full" />}
 
           </div>
 
+          <label className="mt-4 flex gap-3 text-sm"><input type="checkbox" checked={liveBranding} onChange={e=>setLiveBranding(e.target.checked)} />Live branding preview</label>
+          <p className="mt-2 max-w-[340px] text-sm text-gray-400">{liveBranding ? "Shared export layout over the source video. Render to inspect final captions and framing." : "Saved rendered output. Render again to include new settings."}</p>
+          {previewError && <p role="alert" className="text-red-300">{previewError}</p>}
           {/* Timeline & Scrubber */}
           <div className="mt-4 w-full max-w-[340px] space-y-2">
             <div className="flex items-center justify-between text-xs text-gray-400">
@@ -633,7 +634,7 @@ export default function ClipEditorPage() {
               ))}
             </div>
 
-            {!clip?.rendered_url && watermarkType !== "none" && (
+            {watermarkType !== "none" && (
               <div className="space-y-4 pt-2">
                 {/* Text Watermark Input */}
                 {(watermarkType === "text" || watermarkType === "both") && (
@@ -775,6 +776,19 @@ export default function ClipEditorPage() {
               </div>
             )}
           </div>
+          <section className="saas-card rounded-2xl p-6 space-y-4">
+            <h2 className="text-lg font-semibold">Branding layout</h2>
+            <label className="flex gap-3"><input type="checkbox" checked={watermarkStyle.shadow} onChange={e=>setWatermarkStyle({...watermarkStyle,shadow:e.target.checked})}/>Watermark shadow</label>
+            <p className="text-sm text-gray-400">Top Center is the default. Safe zones keep branding and engagement graphics clear of captions.</p>
+            {([['background_color','Background color'],['border_color','Border color']] as const).map(([key,label])=><label className="block" key={key}>{label}<input className="ml-3" type="color" value={watermarkStyle[key]} onChange={e=>setWatermarkStyle({...watermarkStyle,[key]:e.target.value})}/></label>)}
+            {([['background_opacity','Background opacity',0,1],['radius','Corner radius',0,120],['border_width','Border width',0,8],['max_width','Maximum width',0.1,0.9],['max_height','Maximum height',0.03,0.2],['top_margin','Top margin',0.02,0.2],['offset_x','Horizontal offset',-0.5,0.5],['offset_y','Vertical offset',-0.5,0.5]] as const).map(([key,label,min,max])=><label className="block" key={key}>{label}<input className="block w-full" type="range" min={min} max={max} step={(max-min)/100} value={watermarkStyle[key]} onChange={e=>setWatermarkStyle({...watermarkStyle,[key]:Number(e.target.value)})}/></label>)}
+          </section>
+          <SocialOverlayControls value={engagement} onChange={setEngagement}/>
+          <button className="saas-btn-primary w-full" onClick={async()=>{
+            const res=await api.post(`/api/projects/${clip.project_id}/apply-overlays`,{watermark_config:watermark,engagement_config:engagement});
+            setSaveMessage(res.ok ? res.data.message : res.error || "Unable to apply branding");
+          }}>Apply branding to all Shorts</button>
+
         </div>
       </div>
     </div>

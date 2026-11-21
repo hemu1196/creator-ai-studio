@@ -87,3 +87,27 @@ It features a **Dual-Tier Deployment Architecture**:
 - Converts 16:9 / landscape video to 9:16 vertical (1080×1920) via center crop or blurred-background framing.
 - Synthesizes watermarks and captions using high-resolution RGBA composition and burns them via FFmpeg `overlay` filter with hardware acceleration.
 - Encodes with `libx264` (30 FPS, YUV420p, CRF 20) and `aac` (192 kbps stereo) with `+faststart` for instant mobile playback.
+
+### 7. Large Video Ingestion & Direct Signed Upload Architecture
+- **Next.js 16 Proxy Limit Fix**: Next.js by default truncates proxy / rewrite bodies at 10 MB (`DEFAULT_BODY_CLONE_SIZE_LIMIT`). In `frontend/next.config.ts`, `experimental.proxyClientMaxBodySize` is set to 2 GB (`2147483648`) and `proxyTimeout` is set to 300 seconds, enabling full local uploads up to 2 GB through the Next.js reverse proxy.
+- **Vercel Serverless Function Limit**: Vercel hard limits serverless request bodies to 4.5 MB (`FUNCTION_PAYLOAD_TOO_LARGE`, HTTP 413). Consequently, large media files (such as 78 MB or 200 MB podcasts) cannot be proxied through Vercel Functions.
+- **Cryptographic Signed Upload Architecture**:
+  1. Frontend calls `POST /api/upload/direct-ticket` with filename and size.
+  2. Backend validates file extension, IP rate limits, and 2 GB quota, returning an HMAC-SHA256 signed ticket with a 1-hour expiration timestamp.
+  3. Frontend uploads directly to the backend storage endpoint (`POST /api/upload/signed`) or private object storage (S3 / Cloudflare R2 / MinIO) using `XMLHttpRequest` with progress events (`xhr.upload.onprogress`), completely bypassing Vercel.
+  4. Backend validates ticket HMAC signature, saves the video, probes metadata, and queues background processing for Whisper transcription and highlight generation.
+- **Cryptographic Signed Download Tokens**:
+  - `GET /api/clips/{clip_id}/download-token`: Issues a time-limited HMAC download token.
+  - `GET /api/clips/{clip_id}/download`: Enforces token verification before streaming the rendered 1080p MP4.
+
+## V5 local/cloud separation
+
+`CREATOR_MODE=local` preserves the private single-user SQLite/ThreadPool workflow. `CREATOR_MODE=cloud` requires PostgreSQL, HTTPS Supabase/R2 endpoints, a strong signing secret, allowed origins and authorized emails. Startup refuses incomplete cloud settings. This mode must never be enabled by merely exposing the Mac.
+
+Authentication verifies RS256/ES256 signatures against Supabase JWKS, audience, issuer, expiry and authenticated role. Verified email is checked against Supabase's user endpoint, cached for at most 30 seconds. Browser clients use the official Supabase SDK with session refresh. The server scopes every ORM select/update/delete and new-row ownership. Private media is not mounted statically in cloud mode. Processing tables enable PostgreSQL RLS and revoke direct anon/authenticated REST grants; the API uses its private database role. Legacy local rows keep null ownership and are not automatically assigned to a public user.
+
+`overlay_layout.py` generates shared RGBA geometry. Top watermark, caption band and bottom engagement band are distinct. Collisions move branding to safe coordinates and separate CTA rectangles. Telugu/Hindi glyphs use the caption engine's HarfBuzz/FreeType shaping. Uploaded SVGs are restricted to safe shapes, external resources/entities/events are rejected, and output is rasterized before use. PNG/WebP/JPEG dimensions and byte size are bounded.
+
+Original source → crop/blur → watermark timing → caption sequence → full-duration social PNG → one H.264/AAC encode → atomic file replacement. The original voice is not dubbed. Caption generation scales to the actual output canvas. Render URLs version local outputs; cloud responses use 15-minute object-storage signatures.
+
+The cloud API initializes owner-specific multipart objects, signs individual 16 MiB parts, verifies actual part sizes, completes the object, checks its stored length and queues processing. A single CPU worker claims durable database jobs atomically, refreshes its lease every 20 seconds and recovers expired work up to three attempts. Queue cancellations are supported before execution. Running-process cancellation is not yet implemented.
