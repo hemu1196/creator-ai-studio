@@ -5,7 +5,6 @@ A local-first video editor that turns your own recordings into captioned Shorts,
 **No Supabase, Backblaze, Vercel account, subscription or paid API is required for Local Mode.** Install dependencies and your selected Whisper model once; core file-based editing then works offline. Cloud integrations remain optional and cloud launch is paused.
 
 ![Actual local V6 projects, using synthetic test media](screenshots/v6-local-projects.jpg)
-![Actual local result players](screenshots/v6-local-results.jpg)
 ![Actual local clip editor](screenshots/v6-local-editor.jpg)
 
 ## What you can do
