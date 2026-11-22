@@ -62,7 +62,7 @@ export default function ClipEditorPage() {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       const res = await safeFetch<any>(`/api/clips/${clipId}/overlay-preview`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({watermark_config: JSON.parse(watermarkSignature), engagement_config: JSON.parse(engagementSignature)}), signal: controller.signal });
-      if (res.ok) { setOverlayPreview(res.data.social_image); setWatermarkPreview(res.data.watermark_image); setPreviewError(""); }
+      if (res.ok && !controller.signal.aborted) { setOverlayPreview(res.data.social_image); setWatermarkPreview(res.data.watermark_image); setPreviewError(""); }
       else if (!controller.signal.aborted) setPreviewError(res.error || "Preview unavailable");
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -74,16 +74,26 @@ export default function ClipEditorPage() {
 
   // Multilingual Transcript state
   const [transcriptText, setTranscriptText] = useState("");
+  const [transcriptVersions,setTranscriptVersions]=useState<any>(null);
+  const [transcriptVersion,setTranscriptVersion]=useState<'automatic'|'edited'>('automatic');
+  const [timedSegments,setTimedSegments]=useState<any[]>([]);
+  const [editTimings,setEditTimings]=useState(false);
+  const positionQueue=useRef<Promise<void>>(Promise.resolve());
+  const positionSequence=useRef(0);
+  const [positionMessage,setPositionMessage]=useState('');
+  const [positionSaving,setPositionSaving]=useState(false);
+
   const [isSavingTranscript, setIsSavingTranscript] = useState(false);
   const [transcriptSavedMsg, setTranscriptSavedMsg] = useState<string | null>(null);
   const [clipLanguage, setClipLanguage] = useState("en");
 
-  const fetchClip = async () => {
+  const fetchClip = async (hydrate = false) => {
     try {
       const res = await api.get(`/api/clips/${clipId}`);
       if (!res.ok) throw new Error(res.error || "Clip not found.");
       const data = res.data;
       setClip(data);
+      if (hydrate) {
       setVoiceSettings({...originalVoice,...data.voice_settings});
       setEngagement({...defaultEngagement,...data.engagement_config});
 
@@ -97,11 +107,13 @@ export default function ClipEditorPage() {
       setClipLanguage(data.language || "en");
 
       if (data.project_id) {
-        api.get(`/api/projects/${data.project_id}/transcript`).then((tRes) => {
-          if (tRes.ok && tRes.data) {
-            setTranscriptText(tRes.data.full_text || "");
-          }
-        }).catch(() => {});
+        const tRes=await api.get(`/api/projects/${data.project_id}/transcript`);
+        if(tRes.ok && tRes.data){
+          setTranscriptVersions(tRes.data);setTranscriptVersion(tRes.data.active_version);
+          const edited=tRes.data.has_edited?tRes.data.edited:tRes.data.automatic;
+          setTranscriptText(edited.full_text||'');setTimedSegments(edited.segments||[]);
+        }
+
       }
 
       if (data.watermark_config) {
@@ -115,6 +127,8 @@ export default function ClipEditorPage() {
         setWatermarkOpacity(wm.opacity ?? 0.85);
         setWatermarkColor(wm.color || "#FFFFFF");
         setWatermarkTiming(wm.timing_mode || "entire");
+        setTimingStart(wm.timing_start??0);setTimingEnd(wm.timing_end??0);
+      }
       }
     } catch (err) {
       console.error(err);
@@ -124,27 +138,38 @@ export default function ClipEditorPage() {
   };
 
   const handleSaveTranscript = async () => {
-    if (!clip?.project_id) return;
-    setIsSavingTranscript(true);
-    setTranscriptSavedMsg(null);
+    if(!clip?.project_id)return;
+    setIsSavingTranscript(true);setTranscriptSavedMsg(null);
     try {
-      const res = await api.patch(`/api/transcripts/${clip.project_id}`, {
-        full_text: transcriptText,
-      });
-      if (res.ok) {
-        setTranscriptSavedMsg("Transcript updated! Next render will reflect your edits.");
-        setTimeout(() => setTranscriptSavedMsg(null), 4000);
-      }
-    } catch (err: any) {
-      console.error(err);
-    } finally {
-      setIsSavingTranscript(false);
-    }
+      const body=editTimings?{segments:timedSegments}:{full_text:transcriptText};
+      const res=await api.patch(`/api/transcripts/${clip.project_id}`,body);
+      if(!res.ok)throw new Error(res.error||'Unable to save transcript.');
+      setTranscriptVersions(res.data);setTranscriptVersion('edited');
+      setTranscriptText(res.data.edited.full_text);setTimedSegments(res.data.edited.segments);
+      setTranscriptSavedMsg('Saved My Edited Version. The next render will use these subtitles.');
+    } catch(err){setTranscriptSavedMsg(err instanceof Error?err.message:'Unable to save transcript.');}
+    finally{setIsSavingTranscript(false);}
   };
+  const selectTranscriptVersion=async(version:'automatic'|'edited')=>{
+    if(version==='edited'&&!transcriptVersions?.has_edited){setTranscriptVersion('edited');return;}
+    setIsSavingTranscript(true);
+    try {
+      const res=await api.patch(`/api/transcripts/${clip.project_id}`,{active_version:version});
+      if(!res.ok){setTranscriptSavedMsg(res.error||'Unable to select transcript.');return;}
+      setTranscriptVersions(res.data);setTranscriptVersion(version);
+      setTranscriptSavedMsg(`${version==='edited'?'My Edited Version':'Automatic Transcript'} selected for the next export.`);
+    } finally {setIsSavingTranscript(false);}
 
-  useEffect(() => {
-    fetchClip();
-  }, [clipId]);
+  };
+  const selectWatermarkPosition=(position:string)=>{
+    setWatermarkPosition(position);setLiveBranding(true);setPositionSaving(true);setPositionMessage('Saving position…');
+    const sequence=++positionSequence.current;
+    positionQueue.current=positionQueue.current.then(async()=>{
+      const res=await api.patch(`/api/clips/${clipId}/watermark-position`,{position});
+      if(sequence===positionSequence.current){setPositionSaving(false);setPositionMessage(res.ok?'Position saved for this video. Other edits use Save Settings.':res.error||'Position could not be saved.');}
+    }).catch(()=>{if(sequence===positionSequence.current){setPositionSaving(false);setPositionMessage('Position could not be saved. Use Save Settings to retry.');}});
+  };
+  useEffect(() => {fetchClip(true);}, [clipId]);
 
   const previewStart = clip?.rendered_url && !liveBranding ? 0 : startTime;
   const previewEnd = clip?.rendered_url && !liveBranding ? endTime - startTime : endTime;
@@ -199,6 +224,7 @@ export default function ClipEditorPage() {
   };
 
   const handleSave = async () => {
+    await positionQueue.current;
     setIsSaving(true);
     setSaveMessage(null);
 
@@ -344,7 +370,7 @@ export default function ClipEditorPage() {
             <span>Save Settings</span>
           </button>
 
-          {clip?.rendered_url ? (
+          {clip?.rendered_url && (
             <a
               href={mediaUrl(`/api/clips/${clip.id}/download`)}
               onClick={async (event) => {
@@ -358,10 +384,10 @@ export default function ClipEditorPage() {
               <Download className="h-4 w-4" />
               <span>Download MP4</span>
             </a>
-          ) : (
+          )}
             <button
               type="button"
-              disabled={isRendering}
+              disabled={isRendering || isSavingTranscript || positionSaving}
               onClick={handleRender}
               className="btn-primary text-xs py-2 disabled:opacity-50"
             >
@@ -377,10 +403,10 @@ export default function ClipEditorPage() {
                 </>
               )}
             </button>
-          )}
         </div>
       </div>
 
+      {clip?.rendered_url && clip?.status === "suggested" && <p role="status" className="mt-3 text-sm text-amber-200">Saved settings changed. Render Final Short to update the MP4; the previous export is preserved.</p>}
       {clip?.status === "failed" && clip?.error_message && <p role="alert" className="text-red-300 mt-4">{clip.error_message}</p>}
       {/* Editor Main Canvas & Tool Panels */}
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -581,28 +607,24 @@ export default function ClipEditorPage() {
             <p className="text-xs text-gray-400">
               Review and edit spoken words in Telugu, Hindi, or English. HarfBuzz renders complex conjuncts and accents accurately.
             </p>
-            <textarea
-              rows={4}
-              value={transcriptText}
-              onChange={(e) => setTranscriptText(e.target.value)}
-              placeholder="Spoken words / transcript text in native script..."
-              className="w-full rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-indigo-500 font-sans leading-relaxed"
-            />
-            <div className="flex items-center justify-between pt-1">
-              {transcriptSavedMsg ? (
-                <span className="text-xs text-emerald-400 font-semibold">{transcriptSavedMsg}</span>
-              ) : (
-                <span className="text-[11px] text-gray-400">Supports Telugu (తెలుగు), Devanagari (हिंदी), and English</span>
-              )}
-              <button
-                type="button"
-                disabled={isSavingTranscript}
-                onClick={handleSaveTranscript}
-                className="btn-secondary text-xs py-1.5 px-3"
-              >
-                {isSavingTranscript ? "Saving..." : "Save Transcript Changes"}
-              </button>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Transcript version">
+              <button className="btn-secondary text-xs" aria-pressed={transcriptVersion==='automatic'} disabled={isSavingTranscript} onClick={()=>selectTranscriptVersion('automatic')}>Automatic Transcript</button>
+              <button className="btn-secondary text-xs" aria-pressed={transcriptVersion==='edited'} disabled={isSavingTranscript} onClick={()=>selectTranscriptVersion('edited')}>My Edited Version</button>
             </div>
+            {transcriptVersion==='automatic'?<>
+              <textarea aria-label="Automatic Transcript" readOnly rows={5} value={transcriptVersions?.automatic?.full_text||''} className="saas-input w-full"/>
+              <p className="text-xs text-gray-400">Whisper's saved version is read-only. Regenerate only when you request it; your saved edited version stays intact.</p>
+
+            </>:<>
+              <label className="flex gap-2 text-xs"><input type="checkbox" checked={editTimings} onChange={e=>{if(e.target.checked && transcriptText!==(transcriptVersions?.edited?.full_text||transcriptVersions?.automatic?.full_text||'')){setTranscriptSavedMsg('Save text changes before switching to timestamp editing.');return;}setEditTimings(e.target.checked);}}/>Edit segment timestamps and text</label>
+              {editTimings?<div className="space-y-2 max-h-80 overflow-auto">{timedSegments.map((segment,index)=><div key={index} className="space-y-1 border border-white/10 p-2 rounded"><div className="flex gap-2">{['start','end'].map(key=><label key={key} className="text-xs">{key}<input aria-label={`Segment ${index+1} ${key}`} className="saas-input w-24" type="number" min="0" step="0.01" value={segment[key]} onChange={e=>setTimedSegments(rows=>rows.map((row,i)=>i===index?{...row,[key]:Number(e.target.value),words:[]}:row))}/></label>)}</div><textarea aria-label={`Segment ${index+1} text`} className="saas-input w-full" value={segment.text} onChange={e=>setTimedSegments(rows=>rows.map((row,i)=>i===index?{...row,text:e.target.value,words:[]}:row))}/></div>)}</div>:
+              <textarea aria-label="My Edited Version" rows={5} value={transcriptText} onChange={e=>setTranscriptText(e.target.value)} className="saas-input w-full"/>}
+              <p className="text-xs text-gray-400">Text-only edits keep segment boundaries and redistribute changed words within them. Use timestamp editing for precise segment timing. Save before export.</p>
+              <button className="btn-secondary text-xs" disabled={isSavingTranscript} onClick={handleSaveTranscript}>{isSavingTranscript?'Saving…':'Save Changes'}</button>
+            </>}
+              <button className="btn-secondary text-xs" onClick={async()=>{if(!confirm('Regenerate Automatic Transcript with local Whisper? Your saved edits will be preserved.'))return;const res=await api.post(`/api/projects/${clip.project_id}/retranscribe`,{language:clip.language||'auto',model_size:transcriptVersions?.transcription_model||'base'});if(res.ok)router.push(`/projects/${clip.project_id}/processing`);else setTranscriptSavedMsg(res.error||'Unable to regenerate.');}}>Regenerate Automatic Transcript</button>
+            {transcriptSavedMsg&&<p role="status" className="text-xs text-indigo-200">{transcriptSavedMsg}</p>}
+
           </div>
 
           {/* CUSTOM WATERMARK STUDIO */}
@@ -711,7 +733,9 @@ export default function ClipEditorPage() {
                       <button
                         key={pos.id}
                         type="button"
-                        onClick={() => setWatermarkPosition(pos.id)}
+                        aria-pressed={watermarkPosition === pos.id}
+                        disabled={isRendering}
+                        onClick={() => selectWatermarkPosition(pos.id)}
                         className={`rounded-lg border py-1.5 text-center text-[11px] font-medium transition ${
                           watermarkPosition === pos.id
                             ? "border-pink-500 bg-pink-500/25 text-white font-bold"
@@ -724,6 +748,7 @@ export default function ClipEditorPage() {
                   </div>
                 </div>
 
+                <p role="status" className="text-xs text-indigo-200">{positionSaving?"Saving position…":positionMessage}</p>
                 {/* Opacity & Scale Sliders */}
                 <div className="grid grid-cols-2 gap-4">
                   <div>

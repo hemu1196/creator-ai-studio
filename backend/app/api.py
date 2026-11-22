@@ -469,14 +469,8 @@ def get_transcript(project_id: str, db: Session = Depends(get_db)):
     if not transcript:
         raise HTTPException(status_code=404, detail="Transcript not found.")
     
-    return TranscriptResponse(
-        id=transcript.id,
-        project_id=transcript.project_id,
-        language=transcript.language,
-        full_text=transcript.full_text,
-        is_edited=getattr(transcript, "is_edited", False),
-        segments=json.loads(transcript.segments_json)
-    )
+    from app.transcript_versions import view
+    result=view(transcript);db.commit();return result
 
 @router.post("/projects/{project_id}/retranscribe")
 def retranscribe_project(
@@ -491,6 +485,9 @@ def retranscribe_project(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
 
+    project.regenerate_transcript = True
+    for clip in project.clips:
+        if clip.status != "rendering":clip.status = "suggested"
     project.language = payload.language
     project.transcription_model = payload.model_size
     project.status = "uploaded"
@@ -514,25 +511,43 @@ def update_transcript(
     if not transcript:
         raise HTTPException(status_code=404, detail="Transcript not found.")
 
-    if payload.full_text is not None:
-        transcript.full_text = payload.full_text
-        if payload.segments is None:
-            segments = json.loads(transcript.segments_json or "[]")
-            words = payload.full_text.split()
-            old_words = [w for seg in segments for w in seg.get("words", [])]
-            if len(words) != len(old_words):
-                raise HTTPException(status_code=422, detail="For timing-safe edits, keep the word count unchanged or submit corrected timed segments.")
-            for index, word in enumerate(old_words):
-                word["word"] = words[index]
-            for segment in segments:
-                segment["text"] = " ".join(w["word"] for w in segment.get("words", []))
-            transcript.segments_json = json.dumps(segments, ensure_ascii=False)
-    if payload.segments is not None:
-        transcript.segments_json = json.dumps(payload.segments)
-    
-    transcript.is_edited = True
+    from app.transcript_versions import ensure_versions,materialize,view,normalize_segments,text_segments
+    ensure_versions(transcript)
+    editing=payload.full_text is not None or payload.segments is not None
+    if editing:
+        duration=transcript.project.duration
+        if payload.segments is not None:
+            segments=normalize_segments(payload.segments,duration)
+            text=' '.join(s['text'] for s in segments)
+            if payload.full_text is not None and payload.full_text.split()!=text.split():raise HTTPException(422,'Text must match the supplied timed segments.')
+        else:
+            text=payload.full_text
+            segments=text_segments(text,json.loads(transcript.edited_segments_json or transcript.segments_json or '[]'),duration)
+        transcript.edited_text=text;transcript.edited_segments_json=json.dumps(segments,ensure_ascii=False)
+        transcript.active_version='edited'
+    elif payload.active_version:
+        if payload.active_version=='edited' and transcript.edited_segments_json is None:raise HTTPException(409,'Save My Edited Version first.')
+        if payload.active_version=='automatic' and transcript.original_text and not json.loads(transcript.automatic_segments_json or '[]'):
+            raise HTTPException(409,'Original automatic timestamps are unavailable in this older project. Explicitly regenerate Automatic Transcript; your edits will be preserved.')
+        transcript.active_version=payload.active_version
+    else:raise HTTPException(422,'Supply an edited transcript or select a version.')
+    materialize(transcript)
+    for clip in transcript.project.clips:
+        if clip.status != "rendering":clip.status = "suggested"
+    # Existing exports remain available; the next render uses the newly selected saved version.
     db.commit()
-    return {"message": "Transcript updated successfully."}
+    return {**view(transcript),'message':'Transcript version saved. Render to update subtitles.'}
+
+@router.patch('/clips/{clip_id}/watermark-position')
+def save_watermark_position(clip_id: str, payload: dict, db: Session = Depends(get_db)):
+    allowed={'top_left','top_center','top_right','middle_left','center','middle_right','bottom_left','bottom_center','bottom_right'}
+    if payload.get('position') not in allowed:raise HTTPException(422,'Choose a supported watermark position.')
+    clip=db.query(Clip).filter(Clip.id==clip_id).first()
+    if not clip:raise HTTPException(404,'Clip not found.')
+    config=json.loads(clip.watermark_config_json or '{"type":"none"}')
+    config['position']=payload['position']
+    clip.watermark_config_json=json.dumps(config);clip.status='suggested';db.commit()
+    return {'position':config['position'],'watermark_config':config,'message':'Watermark position saved for this video.'}
 
 @router.get("/clips/{clip_id}", response_model=ClipResponse)
 def get_clip(clip_id: str, db: Session = Depends(get_db)):

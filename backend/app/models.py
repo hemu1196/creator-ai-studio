@@ -30,6 +30,7 @@ class Project(Base):
     language = Column(String(20), default="auto")  # auto, en, te, hi
     detected_language = Column(String(20), default="en")  # en, te, hi
     caption_language = Column(String(20), default="same")  # same as original
+    regenerate_transcript = Column(Boolean, default=False)
     transcription_model = Column(String(50), default="base")  # tiny, base, small
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
@@ -63,6 +64,10 @@ class Transcript(Base):
     segments_json = Column(Text, nullable=False, default="[]")  # List of {id, start, end, text, words: [{word, start, end}]}
     is_edited = Column(Boolean, default=False)
     original_text = Column(Text, nullable=True)
+    automatic_segments_json = Column(Text, nullable=True)
+    edited_text = Column(Text, nullable=True)
+    edited_segments_json = Column(Text, nullable=True)
+    active_version = Column(String(20), default="automatic")
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     project = relationship("Project", back_populates="transcript")

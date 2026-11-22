@@ -27,13 +27,18 @@ def prepare_narration(clip,db):
     target=TEMP_DIR/('aligned-'+uuid.uuid4().hex+'.wav')
     try:
         align_audio(a.file_path,target,clip.duration,settings.offset,settings.volume)
+        if clip.project.transcript and clip.project.transcript.active_version == "edited":
+            return str(target),json.loads(clip.project.transcript.segments_json or "[]"),a.synthetic
         if a.transcript_json:
             transcript=json.loads(a.transcript_json)
         else:
             from app.services.ai_transcription import transcribe_audio
             transcript=transcribe_audio(a.file_path,clip.language or 'auto','base')
             a.transcript_json=json.dumps(transcript,ensure_ascii=False);db.commit()
-        segments=json.loads(json.dumps(transcript['segments']))
+        if clip.project.narration_asset_id == a.id and clip.project.transcript:
+            segments=json.loads(clip.project.transcript.segments_json or '[]')
+        else:
+            segments=json.loads(json.dumps(transcript['segments']))
         for segment in segments:
             segment['start']+=clip.start_time+settings.offset;segment['end']+=clip.start_time+settings.offset
             for word in segment.get('words',[]):word['start']+=clip.start_time+settings.offset;word['end']+=clip.start_time+settings.offset

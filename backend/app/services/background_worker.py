@@ -76,32 +76,31 @@ def run_project_pipeline(project_id: str):
         req_lang = getattr(project, "language", "auto") or "auto"
         model_size = getattr(project, "transcription_model", "base") or "base"
 
-        if meta["has_audio"]:
-            transcription_res = transcribe_audio(audio_path, language=req_lang, model_size=model_size)
-        elif project.creation_mode in ("short","longform"):
-            transcription_res={"language":req_lang if req_lang!="auto" else "en","segments":[],"full_text":""}
-        else:raise ValueError("Highlight analysis requires an audio track.")
+        from app.transcript_versions import ensure_versions
+        prior=db.query(Transcript).filter(Transcript.project_id==project.id).first()
+        if prior:ensure_versions(prior)
+        cached=json.loads(prior.automatic_segments_json or '[]') if prior else []
+        if prior and prior.original_text is not None and not project.regenerate_transcript:
+            transcription_res={'language':prior.language,'full_text':prior.original_text,'segments':cached}
+        elif meta["has_audio"]:
+            transcription_res=transcribe_audio(audio_path,language=req_lang,model_size=model_size)
+        elif project.creation_mode in ('short','longform'):
+            transcription_res={'language':req_lang if req_lang!='auto' else 'en','segments':[],'full_text':''}
+        else:raise ValueError('Highlight analysis requires an audio track.')
         from app.services.processes import check_cancel
         check_cancel()
         detected_lang = transcription_res.get("language", "en")
         project.detected_language = detected_lang
         
-        # Save transcript to DB
-        transcript = db.query(Transcript).filter(Transcript.project_id == project.id).first()
-        if transcript:
-            transcript.language = detected_lang
-            transcript.full_text = transcription_res.get("full_text", "")
-            transcript.segments_json = json.dumps(transcription_res.get("segments", []))
-        else:
-            transcript = Transcript(
-            project_id=project.id,
-            owner_id=project.owner_id,
-            language=detected_lang,
-            full_text=transcription_res.get("full_text", ""),
-            original_text=transcription_res.get("full_text", ""),
-            segments_json=json.dumps(transcription_res.get("segments", []))
-        )
-        db.add(transcript)
+        # Refresh after inference so manual saves made while Whisper ran remain authoritative.
+        db.expire_all()
+        transcript=db.query(Transcript).filter(Transcript.project_id==project_id).first()
+        if not transcript:
+            transcript=Transcript(project_id=project_id,owner_id=project.owner_id,language=detected_lang,full_text='',segments_json='[]')
+            db.add(transcript);db.flush()
+        from app.transcript_versions import store_automatic
+        store_automatic(db,transcript,transcription_res,regenerate=project.regenerate_transcript)
+        project.regenerate_transcript=False
         db.commit()
 
         # Stage C & D: Highlight Detection
@@ -294,7 +293,7 @@ def run_clip_render(clip_id: str):
                 render_source,segments,timeline_config,output_size,_=build_timeline(clip,db,timeline_work.name)
                 render_start=0
             audio_override, replacement_segments, synthetic_audio = prepare_narration(clip, db)
-            if replacement_segments is not None:
+            if replacement_segments is not None and not (timeline_config and project.transcript and project.transcript.active_version == "edited"):
                 segments = replacement_segments
             if timeline_config and timeline_config.music_asset_id:
                 from app.timeline import mix_music
