@@ -44,7 +44,7 @@ git checkout codex/hemllm-v6
 ./start.sh
 ```
 
-Setup installs pinned dependencies; it does not download models or create cloud resources. Use `tiny` instead of `base` for a smaller/faster model and select **tiny** in the upload form. First installation requires Internet; subsequent local processing uses the cache. The branch command is temporary until the owner reviews and merges the release.
+Setup installs pinned dependencies; it does not download models or create cloud resources. Use `tiny` instead of `base` for a smaller/faster model and select **tiny** in the upload form. First installation requires Internet; subsequent local processing uses the cache. Use main for the verified local release.
 
 Open **http://localhost:3000**, then:
 
@@ -94,7 +94,7 @@ PYTHONPATH=backend backend/venv/bin/python -m pytest backend/tests -q
 (cd frontend && BACKEND_URL=http://127.0.0.1:8000 npm run build -- --webpack)
 ```
 
-Tests use an isolated SQLite database and storage. Small FFmpeg fixtures can be generated locally; larger speech acceptance fixtures are optional and not distributed. See [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and [LOCAL_RELEASE_REPORT.md](LOCAL_RELEASE_REPORT.md) for measured results and limitations. CI is manual (`workflow_dispatch`); Vercel automatic deployment is disabled for this development branch. No merge, visibility change or public release is automatic.
+Tests use an isolated SQLite database and storage. Small FFmpeg fixtures can be generated locally; larger speech acceptance fixtures are optional and not distributed. See [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and [LOCAL_RELEASE_REPORT.md](LOCAL_RELEASE_REPORT.md) for measured results and limitations. CI is manual (`workflow_dispatch`); Vercel automatic deployment is disabled for main and the development branch. No merge, visibility change or public release is automatic.
 
 ## License and credits
 
@@ -127,6 +127,13 @@ Repair verification uses isolated `.repair-test/final-storage`, never your media
 
 ## Release verification
 
-The current local release passed 124 backend tests, two frontend transport tests and a production build. All five modes rendered real MP4s in an isolated test library. Safari upload → Generate → processing → preview → permissions review → download was exercised, and the downloaded H.264/AAC MP4 played in QuickTime. See [LOCAL_RELEASE_REPORT.md](LOCAL_RELEASE_REPORT.md) for scope and limitations.
+The current local release passed 130 backend tests, two frontend transport tests and a production build. All five modes rendered real MP4s in an isolated test library. Safari upload → Generate → processing → preview → permissions review → download was exercised, and the downloaded H.264/AAC MP4 played in QuickTime. See [LOCAL_RELEASE_REPORT.md](LOCAL_RELEASE_REPORT.md) for scope and limitations.
 
-Only the `codex/hemllm-v6` branch is approved for this update. Both Vercel configuration roots disable Git-triggered deployments for that branch; GitHub Actions runs manually. Do not merge into main or run a cloud deployment as part of local setup.
+Both Vercel configuration roots disable Git-triggered deployments for `main` and `codex/hemllm-v6`; GitHub Actions runs manually. Code publication and an intentional cloud deployment are separate actions.
+
+
+## Saved transcripts and watermark positions
+
+The clip editor offers **Automatic Transcript** (Whisper output) and **My Edited Version**. Save Changes stores your edits in the project database and selects them for the next render. Switching versions preserves both. Text changes retain segment boundaries and distribute changed words inside them; use the timestamp editor for precise segment timing. Explicit Regenerate Automatic Transcript refreshes only the automatic version and preserves the edited version. Normal retries reuse the stored automatic transcript.
+
+Top Left/Top Right and the other position buttons save immediately for that clip and enable live branding preview. Wait for “Position saved”; other watermark settings still use Save Settings. Brand Kit defaults do not replace an existing clip's saved override. **Render Final Short remains available after an earlier export**, so you can rebuild with saved captions/branding while preserving the previous file. Save Changes before rendering, then download the new MP4.

@@ -1,1 +1,9 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","git":{"deploymentEnabled":{"codex/hemllm-v6":false}}}
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "codex/hemllm-v6": false,
+      "main": false
+    }
+  }
+}

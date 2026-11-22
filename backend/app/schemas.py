@@ -141,6 +141,11 @@ class TranscriptResponse(BaseModel):
     project_id: str
     language: str
     full_text: str
+    transcription_model: str = "base"
+    active_version: str = "automatic"
+    automatic: Dict[str, Any] = Field(default_factory=dict)
+    edited: Dict[str, Any] = Field(default_factory=dict)
+    has_edited: bool = False
     is_edited: Optional[bool] = False
     segments: List[Dict[str, Any]]
 
@@ -183,6 +188,7 @@ class RetranscribeRequest(BaseModel):
     model_size: Literal["tiny", "base", "small"] = "base"
 
 class TranscriptUpdateRequest(BaseModel):
+    active_version: Optional[Literal["automatic", "edited"]] = None
     full_text: Optional[str] = None
     segments: Optional[List[Dict[str, Any]]] = None
 

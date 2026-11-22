@@ -17,9 +17,9 @@ def _apply_migrations(conn):
     """
     from sqlalchemy import inspect
     additions = {
-        "projects": {"branding_settings_json":"TEXT","rights_required":"BOOLEAN DEFAULT false","rights_review_hash":"VARCHAR(64)","edit_settings_json":"TEXT","source_deleted_at":"TIMESTAMP","exports_deleted_at":"TIMESTAMP","media_state":"VARCHAR(40) DEFAULT 'available'","retain_until":"TIMESTAMP","completed_at":"TIMESTAMP","deletion_pending":"BOOLEAN DEFAULT false","creation_mode": "VARCHAR(20) DEFAULT 'long'", "script_text": "TEXT", "narration_asset_id": "VARCHAR(36)", "voice_settings_json": "TEXT","language": "VARCHAR(20) DEFAULT 'auto'", "detected_language": "VARCHAR(20) DEFAULT 'en'", "caption_language": "VARCHAR(20) DEFAULT 'same'", "transcription_model": "VARCHAR(50) DEFAULT 'base'"},
+        "projects": {"regenerate_transcript":"BOOLEAN DEFAULT false","branding_settings_json":"TEXT","rights_required":"BOOLEAN DEFAULT false","rights_review_hash":"VARCHAR(64)","edit_settings_json":"TEXT","source_deleted_at":"TIMESTAMP","exports_deleted_at":"TIMESTAMP","media_state":"VARCHAR(40) DEFAULT 'available'","retain_until":"TIMESTAMP","completed_at":"TIMESTAMP","deletion_pending":"BOOLEAN DEFAULT false","creation_mode": "VARCHAR(20) DEFAULT 'long'", "script_text": "TEXT", "narration_asset_id": "VARCHAR(36)", "voice_settings_json": "TEXT","language": "VARCHAR(20) DEFAULT 'auto'", "detected_language": "VARCHAR(20) DEFAULT 'en'", "caption_language": "VARCHAR(20) DEFAULT 'same'", "transcription_model": "VARCHAR(50) DEFAULT 'base'"},
         "clips": {"error_message":"TEXT","edit_settings_json":"TEXT","voice_settings_json": "TEXT","language": "VARCHAR(20) DEFAULT 'en'", "engagement_config_json": "TEXT"},
-        "transcripts": {"is_edited": "BOOLEAN DEFAULT false", "original_text": "TEXT"},
+        "transcripts": {"automatic_segments_json":"TEXT","edited_text":"TEXT","edited_segments_json":"TEXT","active_version":"VARCHAR(20) DEFAULT 'automatic'","is_edited": "BOOLEAN DEFAULT false", "original_text": "TEXT"},
         "brand_kits": {"engagement_config_json": "TEXT", "watermark_style_json": "TEXT"},
         "watermark_assets": {}, "settings": {},
     }

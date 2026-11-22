@@ -32,7 +32,7 @@ def run_creation(id):
                 meta=ffprobe_metadata(p.source_path);p.width=meta['width'];p.height=meta['height']
                 if meta['duration']<duration-0.05:raise ValueError('Supplied video is shorter than the narration. Supply a longer visual; the video was not silently looped.')
             p.progress=45;p.current_stage='Transcribing actual final narration';db.commit()
-            transcript=json.loads(a.transcript_json) if a.transcript_json else transcribe_audio(a.file_path,p.language or 'auto','base')
+            transcript=json.loads(a.transcript_json) if a.transcript_json and not p.regenerate_transcript else transcribe_audio(a.file_path,p.language or 'auto',p.transcription_model or 'base')
             a.transcript_json=json.dumps(transcript,ensure_ascii=False)
             # Script text remains separate; captions follow the actual recording, never fabricated timing.
             if p.script_text:
@@ -42,7 +42,10 @@ def run_creation(id):
                 if similarity<0.70:raise ValueError('The supplied narration differs substantially from the script. Correct the script or supply matching narration.')
             existing=db.query(Transcript).filter(Transcript.project_id==p.id).first()
             if not existing:existing=Transcript(project_id=p.id,owner_id=p.owner_id);db.add(existing)
-            existing.language=transcript['language'];existing.full_text=transcript['full_text'];existing.segments_json=json.dumps(transcript['segments'],ensure_ascii=False)
+            db.flush()
+            from app.transcript_versions import store_automatic
+            store_automatic(db,existing,transcript,regenerate=p.regenerate_transcript)
+            p.regenerate_transcript=False
             p.duration=duration;p.fps=30;p.detected_language=transcript['language'];p.progress=70;p.current_stage='Rendering final Short';db.commit()
             clip=db.query(Clip).filter(Clip.project_id==p.id).first()
             if not clip:
