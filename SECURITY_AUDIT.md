@@ -1,0 +1,16 @@
+# Local-first publication audit
+
+Reviewed 22 November 2026. This report covers the candidate source tree and all eight pre-release commits reachable through local Git refs, ten commits including reflogs, and all 366 locally stored Git blobs (including unreachable/staged objects). Publication and license selection remain owner decisions.
+
+- Gitleaks 8.30.1: full `--all --reflog` Git history, a private scan of every Git blob, and a separate export of the candidate tracked/untracked source files, with complete redaction. **Zero findings.** The final release commit is scanned again after creation.
+- Additional exact-value comparison: configured sensitive values from protected local environment files compared in memory against history blobs and candidate files. **Zero matches.** No values, connection strings, secret fingerprints or scanner snippets were printed or committed.
+- Actual B2/Supabase environment files remain permission 0600 and ignored. No cloud connectivity/migration/deployment was attempted for this local-first task.
+- Current candidate contains no private environment files, SQLite databases, private recordings, MP4/WAV media, checkpoints, encryption keys, logs, virtual environments or installed dependencies. Only safe example environment files are published.
+- Historical binaries comprise bundled Noto fonts, default favicon files, three inspected UI screenshots and a 10,047,161-byte synthetic test-pattern MP4 with a 440 Hz tone. No user footage was identified. The historical MP4 is absent from the current tracked tree; no history was rewritten.
+- Twelve historical source/document paths contained machine-specific absolute paths: `.env.example`, `DEPLOYMENT.md`, `MANUAL_DEPLOYMENT_GUIDE.md`, `SETUP.md`, `backend/app/config.py`, five backend media/API test modules, `frontend/app/settings/page.tsx`, and `storage/test_fixtures/create_long_video.py`. Current release instructions/tests use portable paths. Historical paths and Git author contact metadata remain visible if the owner publishes history; review that privacy tradeoff first.
+- New screenshots show only synthetic verification projects; macOS-generated acceptance speech and rendered media remain local and ignored.
+- Dependency license metadata inspected: 71 installed Python packages and 489 npm lockfile entries. No application license was selected. Bundled font notices remain. No dependency/model/FFmpeg binary package is being redistributed; an assembled executable distribution would require a separate license review. See THIRD_PARTY_NOTICES.md for upstream sources and optional GPU model cautions.
+
+A scanner pass is not a guarantee that every possible secret/private detail has been recognized. If anything sensitive is discovered, stop publication, rotate the affected credential and obtain approval for history remediation. Do not force-push or make the repository public based solely on a scanner result.
+
+Vercel `git.deploymentEnabled` is false for `codex/hemllm-v6` at both repository and frontend roots, according to the [supported branch configuration](https://vercel.com/docs/project-configuration/git-configuration). CI is manual. Main remains unchanged: merging into a linked main can trigger deployment, so the owner must deliberately handle that integration before a later merge.

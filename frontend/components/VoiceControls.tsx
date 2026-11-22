@@ -1,0 +1,19 @@
+'use client';
+import {useState} from 'react';
+import {api,safeFetch,mediaUrl} from '@/lib/api';
+export type VoiceSettings={mode:'original'|'uploaded'|'cloned'|'narrator';profile_id?:string|null;narration_id?:string|null;narrator?:string|null;offset:number;volume:number;replacement_confirmed:boolean;preserve_video?:boolean};
+export const originalVoice:VoiceSettings={mode:'original',offset:0,volume:1,replacement_confirmed:false,preserve_video:false};
+export default function VoiceControls({value,onChange,clipId,projectId,creationMode='long'}:{value:VoiceSettings;onChange:(v:VoiceSettings)=>void;clipId?:string;projectId?:string;creationMode?:string}){
+ const [message,setMessage]=useState(''),[preview,setPreview]=useState(''),[busy,setBusy]=useState(false);
+ const update=(next:Partial<VoiceSettings>)=>onChange({...value,...next});
+ async function upload(file:File){setBusy(true);try{const body=new FormData();body.append('file',file);const r=await safeFetch(`/api/clips/${clipId}/voiceover`,{method:'POST',body},180000);if(!r.ok)throw new Error(r.error);update({narration_id:r.data.id});const preview=await api.get(`/api/narrations/${r.data.id}`);if(preview.ok)setPreview(mediaUrl(preview.data.audio_url));setMessage('Recording validated. Confirm replacement and save to use it.');}catch(error){setMessage(error instanceof Error?error.message:'Upload failed.');}finally{setBusy(false);}}
+ return <section className="saas-card rounded-2xl p-6 space-y-4"><h2 className="text-lg font-semibold">Voice & narration</h2><p className="text-sm text-gray-400">Keep original audio or upload your own narration.</p>
+ <label className="block">Voice mode<select className="saas-input mt-2 w-full" value={value.mode} onChange={e=>onChange({...originalVoice,mode:e.target.value as VoiceSettings['mode']})}><option value="original" disabled={creationMode==='script'||creationMode==='audio'}>Keep Original Voice</option><option value="uploaded" disabled={!clipId}>Upload My Voiceover{!clipId?' — after clip creation':''}</option></select></label>
+ {value.mode==='uploaded'&&clipId&&<label className="block">Authorized narration file<input className="mt-2 block w-full" type="file" accept="audio/*" disabled={busy} onChange={e=>e.target.files?.[0]&&upload(e.target.files[0])}/></label>}
+ {value.mode!=='original'&&<><label className="flex gap-3 text-sm"><input type="checkbox" checked={value.replacement_confirmed} onChange={e=>update({replacement_confirmed:e.target.checked})}/>I explicitly choose this narration and have permission to use it.</label><p className="text-sm text-gray-400">Replacement uses a separate audio track. It does not separate background music or synchronize a visible speaker's lips. The original source remains available.</p></>}
+ {value.mode!=='original'&&<><label className="block">Start delay (seconds)<input className="saas-input w-full" type="number" min="0" max="15" step="0.1" value={value.offset} onChange={e=>update({offset:Number(e.target.value)})}/></label><label className="block">Narration volume<input className="w-full" type="range" min="0" max="2" step="0.05" value={value.volume} onChange={e=>update({volume:Number(e.target.value)})}/></label></>}
+ {creationMode==='short'&&<label className="flex gap-3 text-sm"><input type="checkbox" checked={!!value.preserve_video} onChange={e=>update({preserve_video:e.target.checked})}/>Keep the existing visual stream exactly; skip new captions and branding. Existing burned captions will stay unchanged.</label>}
+ {preview&&<audio className="w-full" src={preview} controls preload="metadata"/>}{message&&<p role="status" className="text-sm">{message}</p>}
+ {clipId&&projectId&&<button type="button" className="saas-btn-secondary" onClick={async()=>{const r=await api.post(`/api/projects/${projectId}/voice-settings`,{voice_settings:value});setMessage(r.ok?r.data.message:r.error||'Unable to save voice selection.');}}>Apply voice selection to all Shorts</button>}
+</section>;
+}

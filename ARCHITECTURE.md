@@ -1,89 +1,45 @@
-# Architecture Documentation — Creator AI Studio V4 (Multilingual AI Edition)
+# HemLLM V6 architecture
 
-## Overview
-Creator AI Studio is a local-first AI-powered video clipping and branding platform. It converts long-form landscape video into up to seven 75–90-second 9:16 vertical Shorts, complete with automatic spoken language detection, complex Indian script text shaping (HarfBuzz + FreeType + Google Noto fonts), synchronized active-word captions, custom creator watermarks, brand kits, and 1080p Full HD MP4 export.
-
-It features a **Dual-Tier Deployment Architecture**:
-1. **Public Showcase Tier**: Next.js 16 frontend on Vercel (`https://creator-ai-studio-alpha.vercel.app`) offering portfolio demonstration, interactive presets, and UI exploration.
-2. **Private Full-Stack Tier**: Tailscale Serve / Cloudflare Tunnel routing traffic securely to the local Apple Silicon Mac running Whisper, HarfBuzz, and FFmpeg with zero cloud costs.
-
-```
-┌────────────────────────────────────────────────────────┐
-│                   Next.js 16 (App Router)              │
-│  Landing (/) • Studio (/studio/new) • Editor (/editor) │
-│  Processing (/projects/[id]/processing) • Brand Kit    │
-└──────────────────────────┬─────────────────────────────┘
-                           │ HTTP / JSON API
-┌──────────────────────────▼─────────────────────────────┐
-│                 FastAPI Python Backend                 │
-│  CORS • Static Streaming • REST Endpoints • Pydantic   │
-└────────────┬─────────────┬─────────────┬───────────────┘
-             │             │             │
-┌────────────▼───┐  ┌──────▼──────┐  ┌───▼───────────────┐
-│ Video Engine   │  │ Multilingual│  │  Highlighter      │
-│ FFmpeg/FFprobe │  │ Whisper STT │  │  Language-Aware   │
-│ Crop 9:16/Blur │  │ te, hi, en  │  │  Native Hooks/75s │
-└────────────┬───┘  └──────┬──────┘  └───────────────────┘
-             │             │
-┌────────────▼─────────────▼─────────────────────────────┐
-│ Multilingual Text Shaping & Watermark Subsystem        │
-│ • HarfBuzz (uharfbuzz) + FreeType-py Complex Shaper    │
-│ • Google Noto OFL Fonts (NotoSansTelugu, Devanagari)   │
-│ • Zero Broken Conjuncts / Matras / Vattulu             │
-│ • Custom Multilingual Watermark Studio (Logo/Text/Both)│
-│ • PIL RGBA Synthesis + FFmpeg Multi-Input Overlay      │
-│ • Active-Word Timed Caption Burner (1080x1920)         │
-└────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+  Browser[Next.js on Vercel] -->|verified JWT| API[FastAPI]
+  Browser -->|signed multipart PUT| R2[Private R2 media]
+  API --> Auth[Supabase Auth]
+  API --> DB[PostgreSQL / local SQLite]
+  API --> R2
+  DB --> CPU[Durable CPU worker]
+  DB --> GPU[Optional synthesis worker]
+  GPU --> Maya[Private Maya service]
+  CPU --> R2
+  GPU --> R2
+  API --> Voices[Encrypted private voice bucket]
+  GPU --> Voices
+  Cleanup[Cleanup worker] --> DB
+  Cleanup --> R2
 ```
 
-## Core Subsystems
+The Mac is a local development option, not the intended production compute dependency. API, CPU and GPU workers share DB/storage identities and identical absolute staging paths. Cloud mode disables static storage, validates issuer/audience/signature/expiry/confirmed email and scopes ORM resources to the JWT subject. PostgreSQL migrations enable RLS and revoke direct browser-role table access. Internal operator/workers use deliberately unscoped privileged sessions. Real hosted security remains an acceptance gate.
 
-### 1. Storage & Persistence
-- SQLite database (`storage/creator_studio.db`) managed via SQLAlchemy 2.0 with dynamic SQLite column migrations (`PRAGMA table_info` and `ALTER TABLE`).
-- Stored project metadata includes `language`, `detected_language`, `caption_language`, and `transcription_model`.
-- Stored transcript metadata includes `is_edited` and `original_text`.
-- Stored clip metadata includes `language` for native script badges.
-- Assets:
-  - `storage/videos/`: Raw uploaded source videos.
-  - `storage/transcripts/`: Word-level speech transcripts with timestamps.
-  - `storage/thumbnails/`: High-resolution preview thumbnails.
-  - `storage/watermarks/`: Creator logos (PNG/JPEG/SVG).
-  - `storage/renders/`: Rendered Full HD 1080x1920 MP4 files.
-  - `storage/exports/`: Batch ZIP archives.
+## Editing and media
 
-### 2. Multilingual AI Speech Transcription & Language Detection
-- **Direct Spectrogram Detection**: Whisper log-mel spectrogram analysis detects language natively (`te`, `hi`, `en`) with high confidence before transcription.
-- **Multilingual Whisper Models**: Supports `base` (74M params, default), `small` (244M params, high accuracy), and `tiny` (39M params, lightweight) running locally on Apple Silicon / Metal with zero cloud dependencies or paid API keys.
-- **Strict Audio Preservation**: Transcribes the original speech directly with `task="transcribe"` without translating or dubbing the audio.
-- **Code-Switching Support**: Primed with multilingual initial prompts allowing seamless Telugu-English and Hindi-English sentences without phoneme truncation.
-- **Dynamic Reprocessing**: Users can override detected language or switch model size with 1 click via `/api/projects/{id}/retranscribe`.
+Project/Clip store additive JSON instructions. Long-form scenes are validated against owned source/rights assets, normalized to a common canvas/frame rate/audio format, concatenated with controlled timestamps and retimed actual captions, then passed through the existing FFmpeg/branding renderer. Chapters are muxed into MP4. Output uses unique atomic paths, H264/yuv420p/AAC and faststart; prior output pointers survive failures. Exact Short mode copies a compatible full video stream and replaces audio only, deliberately skipping new captions/branding.
 
-### 3. HarfBuzz + FreeType Complex Indian Script Shaping
-- Standard FreeType/Pillow engines render broken glyphs for Indic scripts because they lack OpenType GSUB/GPOS layout tables.
-- Creator AI Studio V4 uses **`uharfbuzz`** and **`freetype-py`** with Google Noto OFL fonts:
-  - `NotoSansTelugu.ttf` (868 KB)
-  - `NotoSansDevanagari.ttf` (627 KB)
-- Shapes subjoined Telugu consonant *vattulu* with negative x_offsets and connects Devanagari *matras* and ligatures seamlessly.
-- Renders transparent 1080×1920 RGBA caption cards burned directly into video frames with active-word karaoke highlights across all 4 presets (*Modern Pop*, *Minimal Clean*, *Neon Viral*, *Classic Subtitle*).
+`timeline.py` implements ordered cuts, silence proposals, audio mixing, color/canvas limits and chapter metadata. `creation_api.py`/`creation_worker.py` use actual supplied/synthesized audio with authorized visuals. Script mismatch fails instead of inventing speech timing. Renderer/Caption/Overlay modules reuse HarfBuzz/FreeType/Noto. Preview PNGs share export layout but final caption/framing inspection still requires rendering.
 
-### 4. Language-Aware Highlight Detection & Title Generation
-- Language-specific dictionaries of viral trigger words:
-  - Telugu: `ముఖ్యమైన`, `ఎందుకు`, `ఎలా`, `ఆశ్చర్యం`, `రహస్యం`, `చిట్కా`, `సాధన`, `నిజం`
-  - Hindi: `रहस्य`, `सफलता`, `सीखिए`, `महत्वपूर्ण`, `आश्चर्य`, `तरीका`, `नियम`, `सत्य`
-- Sentence boundary detection handling Indian punctuation (`।` and `?`).
-- Generates native script titles and hook banners in Telugu, Hindi, or English.
+## Rights and voices
 
-### 5. Custom Multilingual Watermark Studio
-- Supports:
-  - No watermark
-  - Native script text watermark (`@తెలుగుక్రియేటర్`, `@क्रिएटरस्टूडियो`, `@CreatorHandle`)
-  - Logo watermark (PNG, transparent PNG, JPEG, sanitized SVG)
-  - Logo + Text combination
-- 3×3 Position Selector: Top-Left, Top-Center, Top-Right, Middle-Left, Center, Middle-Right, Bottom-Left, Bottom-Center, Bottom-Right + custom coordinates.
-- Timing control: Entire video, Intro only (first 5s), Outro only (last 5s), or custom timestamps.
-- Zero platform watermarks; no watermark removal payment required.
+`rights_api.py`/`v6_models.py` store private rights assets, documents, risks, acknowledgements, complaints and admin audits. Acknowledgement hashes exclude temporary signed URLs and invalidate when relevant information changes. This is a declaration/review workflow, not automated clearance or Content ID.
 
-### 6. Video Rendering Pipeline
-- Converts 16:9 / landscape video to 9:16 vertical (1080×1920) via center crop or blurred-background framing.
-- Synthesizes watermarks and captions using high-resolution RGBA composition and burns them via FFmpeg `overlay` filter with hardware acceleration.
-- Encodes with `libx264` (30 FPS, YUV420p, CRF 20) and `aac` (192 kbps stereo) with `+faststart` for instant mobile playback.
+`voice_api.py`/`voice_models.py` implement owner-scoped profiles, informed consent, randomized one-use challenge, quality checks and independent admin/operator review. Self-approval is blocked. Private recordings use Fernet outside static storage and a separate encrypted R2 bucket. Decrypted workspaces are locked and cleaned after completion/crash; model registrations are per-request and deleted. Revocation is rechecked before publishing/reusing synthetic narration. Previously authorized exports cannot be recalled.
+
+Maya code/weights are external optional dependencies; code revision is pinned in the GPU template, while deployed weights/version and language/speaker quality need actual operator validation. No GPU inference, identity similarity measurement or trained per-user model is claimed. The adapter has no fake audio fallback.
+
+## Reliability and lifecycle
+
+DB jobs have atomic claims, leases/heartbeats, bounded retries and owner-scoped history. Worker-kind filters split CPU/synthesis/delete responsibilities. Per-user concurrency defaults1. Local executor jobs use the same durable states. FFmpeg cancellation is cooperative; in-process model stages may finish first. Native process timeouts, source/timeline/size limits and free-disk checks bound work.
+
+MediaDeletion tombstones protect cleanup against queued/running jobs and support retry. Original/generated/ZIP/all/project scopes remove owned objects and files; history/settings/rights documents/saved voices are retained when only media is removed. Cloud cleanup defaults24h/72h for newly completed media; local automatic expiry is off. Legacy completion times are not inferred. Account deletion disables access, removes app data and optionally calls protected Supabase identity deletion; otherwise it explicitly awaits operator completion. Audit/backup retention needs finalized legal/operator policy.
+
+## Still external or incomplete
+
+Actual PostgreSQL/R2/Docker/GPU concurrency and recovery, hosted email/accounts/two-user privacy,500MB/2GB transfers, Mac-off/mobile proof, GPU TTS/cloning/mixed speech/similarity, final legal complaint/takedown procedures and commercial brand clearance. Script/Audio/enrollment asset uploads are direct API bounded multipart, not resumable R2 parity. No multi-track graphical compositor, automated footage generation, lip sync or music-stem separation is provided.

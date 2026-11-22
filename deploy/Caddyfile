@@ -1,0 +1,9 @@
+# Replace API_HOST before enabling TLS. Caddy runs on the cloud host, not the Mac.
+{$API_HOST} {
+    request_body {
+        max_size 1MB
+    }
+    reverse_proxy 127.0.0.1:8000
+    header X-Content-Type-Options nosniff
+    header Referrer-Policy no-referrer
+}

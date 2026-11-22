@@ -90,10 +90,12 @@ async function proxyToBackend(req: NextRequest, backendBase: string, path: strin
   try {
     const headers = new Headers(req.headers);
     headers.delete("host");
+    headers.set("accept-encoding", "identity");
 
-    const body = req.method !== "GET" && req.method !== "HEAD" ? await req.blob() : undefined;
+    const body = req.method !== "GET" && req.method !== "HEAD" ? req.body : undefined;
 
     const res = await fetch(targetUrl.toString(), {
+      cache: "no-store",
       method: req.method,
       headers,
       body,
@@ -102,7 +104,7 @@ async function proxyToBackend(req: NextRequest, backendBase: string, path: strin
     });
 
     const resHeaders = new Headers(res.headers);
-    return new NextResponse(res.body, {
+    return new NextResponse(req.method === "HEAD" ? null : res.body, {
       status: res.status,
       statusText: res.statusText,
       headers: resHeaders,
@@ -180,6 +182,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pat
   }
 
   // In showcase mode on Vercel:
+  if (pathStr === "upload") {
+    return NextResponse.json(
+      {
+        detail: "Vercel Serverless Functions have a 4.5 MB body limit. Large videos (78 MB+) cannot be proxied through Vercel. Run ./start.sh on your Mac or connect your private tunnel to process large videos.",
+        code: "PAYLOAD_TOO_LARGE_FOR_SERVERLESS",
+        showcase: true,
+        offline: true,
+      },
+      { status: 413 }
+    );
+  }
+
   if (pathStr === "import/inspect-url") {
     try {
       const body = await req.json();
@@ -218,4 +232,16 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ p
     return proxyToBackend(req, "http://127.0.0.1:8000", path);
   }
   return NextResponse.json({ success: true, showcase: true });
+}
+
+export async function HEAD(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const { path } = await context.params;
+  const backend = process.env.BACKEND_URL || (process.env.NODE_ENV === "development" ? "http://127.0.0.1:8000" : null);
+  return backend ? proxyToBackend(req, backend, path) : new NextResponse(null, { status: 503 });
+}
+
+export async function PATCH(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const { path } = await context.params;
+  const backend = process.env.BACKEND_URL || (process.env.NODE_ENV === "development" ? "http://127.0.0.1:8000" : null);
+  return backend ? proxyToBackend(req, backend, path) : NextResponse.json({ detail: "Processing engine is offline." }, { status: 503 });
 }

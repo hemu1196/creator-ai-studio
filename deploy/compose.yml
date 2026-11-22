@@ -1,0 +1,72 @@
+x-runtime: &runtime
+  image: hemllm-creator:v6
+  build:
+    context: ..
+  env_file: .env.cloud
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  migrate:
+    <<: *runtime
+    command: ["python", "-m", "app.migrate"]
+    restart: "no"
+    mem_limit: 512m
+    cpus: 0.5
+    volumes: ["media:/data", "voices:/private-data"]
+    healthcheck:
+      disable: true
+  api:
+    <<: *runtime
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["media:/data", "voices:/private-data"]
+    mem_limit: 1536m
+    cpus: 0.75
+    healthcheck:
+      start_period: 120s
+      retries: 4
+  worker:
+    <<: *runtime
+    command: ["python", "-m", "app.services.jobs"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes: ["media:/data", "models:/home/creator/.cache/whisper", "voices:/private-data"]
+    mem_limit: 5g
+    cpus: 3
+    stop_grace_period: 2m
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.services.resource_monitor", "worker"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+  cleanup:
+    <<: *runtime
+    command: ["python", "-m", "app.media_lifecycle"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes: ["media:/data", "voices:/private-data"]
+    mem_limit: 256m
+    cpus: 0.25
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.services.resource_monitor", "cleanup"]
+      interval: 60s
+      timeout: 10s
+      start_period: 120s
+
+volumes:
+  media:
+  models:
+  voices:

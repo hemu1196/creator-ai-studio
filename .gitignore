@@ -41,3 +41,44 @@ __pycache__/
 backend/.pytest_cache/
 .DS_Store
 *.log
+
+deploy/.env.cloud
+
+private-data/
+
+# Private license documents and uploaded music/scenes
+storage/rights/*
+!storage/rights/.gitkeep
+
+# Credentials and database sidecars
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+!**/.env.*.example
+*.pem
+*.key
+*.sqlite
+*.sqlite3
+storage/*.db-*
+
+# Local runtime, reports, models and temporary test workspaces
+.local-run/
+.local-test/
+.cache/
+*.pt
+*.safetensors
+*.db
+*.db-*
+
+# Isolated V6 repair fixtures and independent build verification
+.repair-test/
+frontend/.next*/
+
+# Local machine diagnostics are not release source
+LOCAL_REPAIR_REPORT.md
+.local-release/
+.vercel/
+frontend/.vercel/

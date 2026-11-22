@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+.next-v5/
+.next-validation/
+
+.next-voice/
+
+# Publish only the safe local template, never actual environment files.
+!.env.example

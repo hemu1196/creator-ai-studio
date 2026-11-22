@@ -7,7 +7,7 @@ try:
     ssl_context = ssl.create_default_context(cafile=certifi.where())
     ssl._create_default_https_context = lambda: ssl_context
 except Exception:
-    ssl._create_default_https_context = ssl._create_unverified_context
+    pass  # Never disable certificate verification.
 
 import json
 from pathlib import Path
@@ -26,6 +26,24 @@ LANGUAGE_PROMPTS = {
     "en": "This video discusses AI video clipping, YouTube Shorts, viral hooks, and creator strategy."
 }
 
+def load_local_model(model_size):
+    import whisper
+    if model_size not in ('tiny','base','small','medium','large','large-v3','turbo'):
+        raise ValueError('Unsupported Whisper model.')
+    root=Path(os.getenv('XDG_CACHE_HOME',str(Path.home()/'.cache')))/'whisper'
+    filename=whisper._MODELS[model_size].rsplit('/',1)[-1]
+    if not (root/filename).is_file() and os.getenv('CREATOR_ALLOW_MODEL_DOWNLOAD','false').lower()!='true':
+        raise RuntimeError(f'Whisper model {model_size} is not installed. Run ./download-model.sh {model_size} explicitly, then retry. No cloud fallback was used.')
+    path=root/filename
+    if not path.exists():
+        return whisper.load_model(model_size,download_root=str(root))  # Explicit opt-in only.
+    import hashlib
+    expected=whisper._MODELS[model_size].split('/')[-2]
+    if hashlib.sha256(path.read_bytes()).hexdigest()!=expected:
+        raise RuntimeError(f'Cached Whisper model {model_size} failed its integrity check. Run ./download-model.sh {model_size} explicitly to repair it.')
+    # A local path prevents Whisper's loader from attempting an implicit network download.
+    return whisper.load_model(str(path))
+
 def detect_audio_language(audio_path: str, model_size: str = "base") -> Dict[str, Any]:
     """
     Detects the spoken language from the initial 30s of audio using local Whisper.
@@ -35,7 +53,7 @@ def detect_audio_language(audio_path: str, model_size: str = "base") -> Dict[str
 
     try:
         import whisper
-        model = whisper.load_model(model_size)
+        model = load_local_model(model_size)
 
         # Load audio and pad/trim to 30 seconds
         audio = whisper.load_audio(audio_path)
@@ -57,7 +75,7 @@ def detect_audio_language(audio_path: str, model_size: str = "base") -> Dict[str
         }
     except Exception as e:
         print(f"Warning: Whisper language detection fallback ({e})")
-        return {"language": "en", "confidence": 0.9, "is_supported": True}
+        raise RuntimeError("Whisper language detection failed.") from e
 
 def transcribe_audio(
     audio_path: str,
@@ -75,7 +93,7 @@ def transcribe_audio(
     try:
         import whisper
         # Load whisper multilingual model (base is standard, tiny is lightweight, small is high-accuracy)
-        model = whisper.load_model(model_size)
+        model = load_local_model(model_size)
 
         # Resolve language parameter
         decode_lang = None
@@ -83,7 +101,7 @@ def transcribe_audio(
             decode_lang = language
 
         # Prompt for preserving mixed-language technical terms
-        init_prompt = LANGUAGE_PROMPTS.get(decode_lang or "en", None)
+        init_prompt = LANGUAGE_PROMPTS.get(decode_lang, None)
 
         # Transcribe with task="transcribe" to preserve native language (NEVER translate)
         result = model.transcribe(
@@ -137,8 +155,8 @@ def transcribe_audio(
         }
 
     except Exception as e:
-        print(f"Warning: Whisper inference error ({e}). Using robust fallback segments.")
-        return generate_fallback_transcript(audio_path, language=language if language != "auto" else "en")
+        print(f"Whisper inference error ({e}). Processing failed.")
+        raise RuntimeError(f"Whisper transcription failed: {e}. no synthetic transcript was substituted.") from e
 
 def generate_fallback_transcript(audio_path: str, language: str = "en") -> Dict[str, Any]:
     """Generates synthetic timed segments for testing or silent audio in the requested language."""

@@ -7,11 +7,19 @@ import {
   AlertCircle, Palette, ArrowRight, Shield, Layers, Link as LinkIcon,
   Globe, Info
 } from "lucide-react";
-import { api, safeFetch } from "@/lib/api";
+import RightsDeclaration, {emptyRights,RightsInput} from "@/components/RightsDeclaration";
+import VoiceControls, { originalVoice, VoiceSettings } from "@/components/VoiceControls";
+import { uploadCloudVideo } from "@/lib/cloud-upload";
+import { api, safeFetch, uploadWithProgress } from "@/lib/api";
 
 export default function StudioNewPage() {
   const router = useRouter();
+  const [rights,setRights]=useState<RightsInput>(emptyRights);
+  const [creationMode, setCreationMode] = useState("long");
+  const [projectVoice, setProjectVoice] = useState<VoiceSettings>(originalVoice);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cloudUploadController = useRef<AbortController | null>(null);
+  const [isCloudUpload,setIsCloudUpload]=useState(false);
 
   // Mode: "easy" vs "advanced"
   const [mode, setMode] = useState<"easy" | "advanced">("easy");
@@ -43,7 +51,7 @@ export default function StudioNewPage() {
   // Watermark quick settings
   const [watermarkType, setWatermarkType] = useState<"none" | "text" | "logo" | "both">("none");
   const [watermarkText, setWatermarkText] = useState("");
-  const [watermarkPosition, setWatermarkPosition] = useState("top_right");
+  const [watermarkPosition, setWatermarkPosition] = useState("top_center");
 
   // Brand Kits
   const [brandKits, setBrandKits] = useState<any[]>([]);
@@ -52,25 +60,32 @@ export default function StudioNewPage() {
   // Submission status
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadStats, setUploadStats] = useState<string | null>(null);
 
   useEffect(() => {
+    const selected=new URLSearchParams(window.location.search).get("mode");if(selected&&["long","short","longform"].includes(selected))setCreationMode(selected);
     api.get("/api/brand-kits").then((res) => {
       if (res.ok && Array.isArray(res.data)) {
         setBrandKits(res.data);
         const def = res.data.find((k: any) => k.is_default);
         if (def) {
           setSelectedBrandKitId(def.id);
+          setCaptionPreset(def.caption_preset||"Modern Pop");
           setWatermarkType(def.watermark_type || "text");
           setWatermarkText(def.text_watermark || def.watermark_text || "");
-          setWatermarkPosition(def.position || def.watermark_position || "top_right");
+          setWatermarkPosition(def.position || def.watermark_position || "top_center");
         }
       }
     });
   }, []);
 
   const handleFileSelect = (selectedFile: File) => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setVideoDuration(null);
     setFile(selectedFile);
-    setTitle(selectedFile.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " "));
+    const stem = selectedFile.name.replace(/\.[^/.]+$/, "");
+    setTitle(/^[a-f0-9-]{32,}$/i.test(stem) ? "My video project" : stem.replace(/[-_]/g, " ").replace(/\s+/g, " ").trim());
     const url = URL.createObjectURL(selectedFile);
     setPreviewUrl(url);
     setErrorMessage(null);
@@ -106,13 +121,34 @@ export default function StudioNewPage() {
   const handleGenerate = async () => {
     setIsSubmitting(true);
     setErrorMessage(null);
+    setUploadProgress(null);
+    setUploadStats(null);
 
     try {
+      const kit=brandKits.find(k=>k.id===selectedBrandKitId);
+      const branding={caption_preset:captionPreset,watermark_config:{...(kit?.watermark_style||{}),type:watermarkType,text:watermarkText,logo_path:kit?.logo_path||null,position:watermarkPosition,scale:kit?.scale||0.18,opacity:kit?.opacity??0.85,color:kit?.color||'#ffffff'},engagement_config:kit?.engagement_config};
+      if((watermarkType==='logo'||watermarkType==='both')&&!kit?.logo_path)throw new Error('Choose a saved Brand Kit with a logo, or add the logo later in the editor.');
+      if(!rights.confirmed||!rights.holder.trim())throw new Error("Provide and confirm your content rights first.");
       if (inputTab === "upload") {
         if (!file) throw new Error("Please select a video file first.");
 
+        setUploadProgress(0);
+        setUploadStats(`0 MB / ${(file.size / (1024 * 1024)).toFixed(1)} MB`);
+
+        const account=await api.get('/api/account');
+        if(!account.ok)throw new Error(account.error||'Sign in before uploading.');
+        if (account.data.mode === 'cloud') {
+          setIsCloudUpload(true);
+          const controller = new AbortController(); cloudUploadController.current = controller;
+          const data = await uploadCloudVideo(file,{title:title||file.name,language,transcription_model:transcriptionModel,rights,branding,min_duration:minDuration,max_duration:maxDuration,shorts_count:shortsCount,creation_mode:creationMode,voice_settings:projectVoice},setUploadProgress,controller.signal);
+          router.push(`/projects/${data.project_id}/processing`); return;
+        }
         const formData = new FormData();
         formData.append("file", file);
+        formData.append("creation_mode", creationMode);
+        formData.append("rights_json", JSON.stringify(rights));
+        formData.append("branding_json", JSON.stringify(branding));
+        formData.append("voice_settings", JSON.stringify(projectVoice));
         formData.append("title", title || file.name);
         formData.append("template_name", templateName);
         formData.append("target_shorts_count", shortsCount.toString());
@@ -122,7 +158,11 @@ export default function StudioNewPage() {
         formData.append("caption_language", captionLanguage);
         formData.append("transcription_model", transcriptionModel);
 
-        const res = await safeFetch("/api/upload", { method: "POST", body: formData }, 120000);
+        const res = await uploadWithProgress("/api/upload", formData, (pct, loaded, total) => {
+          setUploadProgress(pct);
+          setUploadStats(`${(loaded / (1024 * 1024)).toFixed(1)} MB / ${(total / (1024 * 1024)).toFixed(1)} MB`);
+        }, 600000);
+
         if (!res.ok) {
           throw new Error(res.error || "Upload failed.");
         }
@@ -144,6 +184,7 @@ export default function StudioNewPage() {
           language,
           caption_language: captionLanguage,
           transcription_model: transcriptionModel,
+          rights,
         }, false, 60000);
 
         if (!res.ok) {
@@ -154,11 +195,16 @@ export default function StudioNewPage() {
     } catch (err: any) {
       setErrorMessage(err.message || "An unexpected error occurred.");
       setIsSubmitting(false);
+      setUploadProgress(null);
+      setUploadStats(null);
     }
   };
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+      <section className="saas-card mb-6 p-5 space-y-4"><label className="block">Creation mode<select className="saas-input mt-2 w-full" value={creationMode} onChange={e=>setCreationMode(e.target.value)}><option value="long">Long Video → Shorts</option><option value="short">Short → Short (full video, up to 180 seconds)</option><option value="longform">Long Video → Long Video</option></select></label><div className="flex gap-5"><a href="/create?mode=script" className="text-indigo-300">Script → Video</a><a href="/create?mode=audio" className="text-indigo-300">Audio → Video</a></div><RightsDeclaration value={rights} onChange={setRights}/><VoiceControls value={projectVoice} onChange={setProjectVoice}/><p className="text-sm text-gray-400">Original audio is preserved. Upload replacement narration in each clip editor.</p></section>
+
+      {isSubmitting && isCloudUpload && <button className="saas-btn-secondary" onClick={()=>cloudUploadController.current?.abort()}>Cancel upload</button>}
       {/* Header & Mode Switcher */}
       <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center">
         <div>
@@ -167,7 +213,7 @@ export default function StudioNewPage() {
             <span>Studio Workflow</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-            Create AI Shorts
+            {creationMode === "longform" ? "Edit a full-length video" : creationMode === "short" ? "Refine your Short" : "Create AI Shorts"}
           </h1>
           <p className="mt-1 text-xs text-gray-400">
             {mode === "easy"
@@ -270,7 +316,7 @@ export default function StudioNewPage() {
                   Browse Files
                 </span>
                 <span className="mt-3 text-[10px] text-gray-500">
-                  Up to 2GB supported • 100% processed locally
+                  Up to the configured upload limit • processed by your connected worker
                 </span>
               </div>
             ) : (
@@ -309,7 +355,7 @@ export default function StudioNewPage() {
                 {videoDuration && (
                   <div className="mt-3 flex items-center justify-between text-xs text-gray-400">
                     <span>Source Length: {Math.floor(videoDuration / 60)}m {Math.floor(videoDuration % 60)}s</span>
-                    <span>Estimated Highlights: {Math.min(shortsCount, Math.max(1, Math.floor(videoDuration / 75)))} clips</span>
+                    <span>{creationMode === "long" ? `Estimated highlights: ${Math.min(shortsCount, Math.max(1, Math.floor(videoDuration/75)))}` : "One editable video · full source retained"}</span>
                   </div>
                 )}
               </div>
@@ -420,7 +466,7 @@ export default function StudioNewPage() {
             </h2>
 
             {/* Clip Count Selector (1 to 7) */}
-            <div>
+            {creationMode === "long" && <div>
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-gray-300">
                   Number of Shorts
@@ -444,8 +490,9 @@ export default function StudioNewPage() {
               </div>
             </div>
 
+            }
             {/* Advanced Only: Duration Controls */}
-            {mode === "advanced" && (
+            {mode === "advanced" && creationMode === "long" && (
               <div className="border-t border-white/10 pt-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-gray-300">
@@ -600,9 +647,10 @@ export default function StudioNewPage() {
                       setSelectedBrandKitId(e.target.value);
                       const bk = brandKits.find((k) => k.id === e.target.value);
                       if (bk) {
+                        setCaptionPreset(bk.caption_preset||"Modern Pop");
                         setWatermarkType(bk.watermark_type);
                         setWatermarkText(bk.text_watermark || "");
-                        setWatermarkPosition(bk.position || "top_right");
+                        setWatermarkPosition(bk.position || "top_center");
                       }
                     }}
                     className="mt-1 w-full rounded-lg border border-white/10 bg-[#141724] px-3 py-1.5 text-xs text-white"
@@ -665,11 +713,40 @@ export default function StudioNewPage() {
               )}
             </div>
 
+            {/* Real-time Upload & Processing Progress */}
+            {uploadProgress !== null && (
+              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold">
+                  <span className="text-indigo-300">
+                    {uploadProgress < 100 ? "Uploading Video File..." : "Validating & Queuing Local AI Processing..."}
+                  </span>
+                  <span className="text-white font-mono">{uploadProgress}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 transition-all duration-300"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
+                </div>
+                {uploadStats && (
+                  <div className="text-[10px] text-gray-400 text-right font-mono">
+                    {uploadStats}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div role="status" className="text-sm text-amber-200 space-y-1">
+              {!rights.holder.trim() && <p>To generate: enter the copyright holder / owner in Content rights above.</p>}
+              {!rights.confirmed && <p>To generate: confirm ownership or permission in Content rights above.</p>}
+              {inputTab === 'upload' && !file && <p>Choose a video to generate clips.</p>}
+              {videoDuration !== null && creationMode === 'long' && <p>A {Math.round(videoDuration)}s source supports at most {Math.min(shortsCount,Math.floor(videoDuration/minDuration))} non-overlapping clips of at least {minDuration}s. Fewer may qualify. Reduce the minimum for shorter sources.</p>}
+            </div>
             {/* Generate Action Button */}
             <div className="pt-2">
               <button
                 type="button"
-                disabled={isSubmitting || (inputTab === "upload" && !file) || (inputTab === "url" && !urlInspectionResult?.can_import_directly)}
+                disabled={isSubmitting || !rights.confirmed || !rights.holder.trim() || (inputTab === "upload" && !file) || (inputTab === "url" && !urlInspectionResult?.can_import_directly)}
                 onClick={handleGenerate}
                 className="btn-primary w-full py-3 text-sm font-bold shadow-lg shadow-indigo-500/25 disabled:opacity-50"
               >
@@ -681,13 +758,13 @@ export default function StudioNewPage() {
                 ) : (
                   <>
                     <Sparkles className="h-4 w-4" />
-                    <span>Generate AI Shorts</span>
+                    <span>{creationMode === "longform" ? "Prepare full-length editor" : creationMode === "short" ? "Prepare Short editor" : "Generate AI Shorts"}</span>
                     <ArrowRight className="h-4 w-4" />
                   </>
                 )}
               </button>
               <p className="mt-2 text-center text-[10px] text-gray-500">
-                AI will inspect and extract high-retention 75–90s clips
+                {creationMode === "long" ? "Find meaningful highlights with editable target durations" : "Keep the full source; choose your cuts, canvas and export settings in the editor"}
               </p>
             </div>
           </div>

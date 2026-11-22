@@ -9,9 +9,11 @@ from app.services.video_engine import (
 from app.services.ai_transcription import transcribe_audio
 from app.services.ai_highlighter import detect_highlight_clips
 
-LONG_VIDEO = "/Users/hemachandra/creator/storage/test_fixtures/authorized_7_shorts_source.mp4"
-OUTPUT_DIR = Path("/Users/hemachandra/creator/storage/test_acceptance_output")
+LONG_VIDEO = str(Path(__file__).resolve().parents[2]/"storage/test_fixtures/authorized_7_shorts_source.mp4")
+OUTPUT_DIR = Path(os.environ["CREATOR_STUDIO_STORAGE_DIR"]+"/test_acceptance_output")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+pytestmark=pytest.mark.skipif(not Path(LONG_VIDEO).exists(),reason="Optional 10-minute acceptance fixture not supplied")
 
 def test_long_video_source_metadata():
     """Verify the 10-minute master source video metadata."""

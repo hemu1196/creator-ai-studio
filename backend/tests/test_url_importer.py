@@ -46,3 +46,16 @@ def test_direct_media_url_allowed():
     data = res.json()
     assert data["provider"] == "direct_media"
     assert data["can_import_directly"] is True
+
+@pytest.fixture(autouse=True)
+def deterministic_public_dns(monkeypatch):
+    import socket
+    import app.api as api_module
+    async def unavailable_metadata(url):return {}
+    monkeypatch.setattr(api_module,'fetch_youtube_oembed',unavailable_metadata)
+    real=socket.getaddrinfo
+    def addresses(host,*args,**kwargs):
+        if host in ('www.youtube.com','storage.googleapis.com'):
+            return [(socket.AF_INET,socket.SOCK_STREAM,6,'',('8.8.8.8',443))]
+        return real(host,*args,**kwargs)
+    monkeypatch.setattr(socket,'getaddrinfo',addresses)

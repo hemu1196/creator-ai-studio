@@ -1,0 +1,1 @@
+export default function RetiredVoices(){return <main className="p-8"><h1>Use your own narration</h1><p>AI cloning and synthesis have been removed. Existing recordings remain saved.</p><a href="/create">Create with uploaded audio</a></main>;}

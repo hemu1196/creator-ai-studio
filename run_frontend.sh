@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-set -e
-
-DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-cd "$DIR/frontend"
-
-echo "Starting Creator AI Studio Frontend on port 3000..."
-npm run dev
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+exec python3 "$ROOT/scripts/local_service.py" frontend

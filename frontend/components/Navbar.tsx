@@ -27,7 +27,10 @@ export default function Navbar() {
     { href: "/studio/new", label: "Studio", icon: Video },
     { href: "/dashboard", label: "Projects", icon: FolderGit2 },
     { href: "/brand-kit", label: "Brand Kit", icon: Palette },
+    { href: "/copyright", label: "Rights", icon: ShieldCheck },
     { href: "/settings", label: "Settings", icon: Settings },
+    { href: "/account", label: "Account", icon: ShieldCheck },
+
   ];
 
   return (
@@ -40,17 +43,17 @@ export default function Navbar() {
               <Sparkles className="h-5 w-5 text-white" />
             </div>
             <div className="flex flex-col">
-              <span className="text-lg font-bold tracking-tight text-white leading-tight">
-                Creator<span className="gradient-text ml-0.5">Studio</span>
+              <span className="text-base font-bold tracking-tight text-white leading-tight">
+                HemLLM<span className="gradient-text ml-1">Creator Studio</span>
               </span>
               <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-400">
-                AI Video Engine
+                Your creative workspace
               </span>
             </div>
           </Link>
 
           {/* Center Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1.5 backdrop-blur-sm">
+          <nav className="hidden xl:flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1.5 backdrop-blur-sm">
             {navLinks.map((item) => {
               const Icon = item.icon;
               const isActive = pathname.startsWith(item.href);
@@ -58,7 +61,7 @@ export default function Navbar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-xs font-semibold no-underline transition-all ${
+                  className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-semibold no-underline transition-all ${
                     isActive
                       ? "bg-white/10 text-white shadow-sm"
                       : "text-gray-400 hover:bg-white/5 hover:text-gray-200"
@@ -82,12 +85,12 @@ export default function Navbar() {
               {engineStatus?.online ? (
                 <>
                   <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="hidden sm:inline text-emerald-300 font-semibold">Engine Online</span>
+                  <span className="hidden sm:inline text-emerald-300 font-semibold">{engineStatus.mode === "local" ? "Local Mode" : "Engine Online"}</span>
                 </>
               ) : (
                 <>
                   <span className="h-2 w-2 rounded-full bg-amber-400" />
-                  <span className="hidden sm:inline text-amber-300 font-semibold">Showcase Mode</span>
+                  <span className="hidden sm:inline text-amber-300 font-semibold">Engine Offline</span>
                 </>
               )}
             </button>
@@ -97,14 +100,14 @@ export default function Navbar() {
               className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 px-4 py-2 text-xs font-bold text-white shadow-md shadow-indigo-500/25 hover:opacity-95 transition no-underline"
             >
               <Plus className="h-4 w-4" />
-              <span>Create Shorts</span>
+              <span>Create video</span>
             </Link>
 
             {/* Mobile Menu Button */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-gray-300 md:hidden hover:text-white"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-gray-300 xl:hidden hover:text-white"
               aria-label="Toggle Navigation Menu"
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -114,7 +117,7 @@ export default function Navbar() {
 
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
-          <div className="border-b border-white/10 bg-[#0c0e17] px-4 py-4 md:hidden space-y-2">
+          <div className="border-b border-white/10 bg-[#0c0e17] px-4 py-4 xl:hidden space-y-2">
             {navLinks.map((item) => {
               const Icon = item.icon;
               const isActive = pathname.startsWith(item.href);
@@ -141,7 +144,7 @@ export default function Navbar() {
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 py-2.5 text-xs font-bold text-white shadow-md no-underline"
               >
                 <Plus className="h-4 w-4" />
-                <span>Create Shorts Now</span>
+                <span>Create video Now</span>
               </Link>
             </div>
           </div>
@@ -168,30 +171,30 @@ export default function Navbar() {
             <div className="mt-4 space-y-4 text-xs">
               <div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3 border border-white/5">
                 <span className="text-gray-400">Processing Engine</span>
-                <span className="font-semibold text-white">Local Whisper + FFmpeg 9.0</span>
+                <span className="font-semibold text-white">Local Whisper + FFmpeg</span>
               </div>
               <div className="flex items-center justify-between rounded-xl bg-white/[0.03] p-3 border border-white/5">
                 <span className="text-gray-400">Current Status</span>
                 {engineStatus?.online ? (
                   <span className="inline-flex items-center gap-1.5 font-bold text-emerald-400">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Engine Connected (127.0.0.1:8000)
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Engine Connected
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 font-bold text-amber-400">
-                    <AlertCircle className="h-3.5 w-3.5" /> Vercel Public Showcase Mode
+                    <AlertCircle className="h-3.5 w-3.5" /> Backend unavailable — run ./start.sh
                   </span>
                 )}
               </div>
               <div className="rounded-xl bg-indigo-500/10 p-3.5 border border-indigo-500/20 text-gray-300 space-y-2">
                 <div className="flex items-center gap-1.5 font-semibold text-indigo-300">
                   <ShieldCheck className="h-4 w-4" />
-                  <span>Zero-Cost Local Architecture</span>
+                  <span>Private Local Processing</span>
                 </div>
                 <p className="text-[11px] leading-relaxed text-gray-300">
-                  Creator AI Studio is built with a zero-cloud-cost model. All heavy speech recognition and 1080p video rendering runs privately on Apple Silicon hardware using local Whisper weights and native FFmpeg.
+                  Local Mode uses SQLite, local Whisper weights and FFmpeg on your computer. Uploads and exports stay on disk. No account or cloud credentials are required.
                 </p>
                 <p className="text-[11px] leading-relaxed text-gray-400">
-                  On this public Vercel showcase, sample UI workflows and presets are interactive. To process long-form videos, run <code className="rounded bg-black/40 px-1 py-0.5 text-indigo-300">./start.sh</code> locally on your Mac or connect via private Tailscale tunnel.
+                  To start the local editor, run <code className="rounded bg-black/40 px-1 py-0.5 text-indigo-300">./start.sh</code> on your computer. See Settings for disk space and cleanup previews. Use original audio or upload your own narration.
                 </p>
               </div>
             </div>

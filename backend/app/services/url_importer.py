@@ -65,10 +65,13 @@ def validate_remote_url(url_str: str) -> Tuple[bool, str, Dict[str, Any]]:
 async def fetch_youtube_oembed(url_str: str) -> Dict[str, Any]:
     """Fetch authorized oEmbed metadata from YouTube API."""
     oembed_url = f"https://www.youtube.com/oembed?url={urllib.parse.quote(url_str)}&format=json"
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        res = await client.get(oembed_url)
-        if res.status_code == 200:
-            return res.json()
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(oembed_url)
+            if res.status_code == 200:
+                return res.json()
+    except httpx.HTTPError:
+        pass  # Metadata is optional; never substitute an unauthorized downloader.
     return {}
 
 async def download_authorized_media_url(url_str: str, project_id: str) -> str:

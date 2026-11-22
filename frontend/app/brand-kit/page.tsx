@@ -20,7 +20,7 @@ export default function BrandKitPage() {
   const [logoPath, setLogoPath] = useState<string | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [watermarkType, setWatermarkType] = useState<"text" | "logo" | "both">("both");
-  const [position, setPosition] = useState("top_right");
+  const [position, setPosition] = useState("top_center");
   const [scale, setScale] = useState(0.18);
   const [opacity, setOpacity] = useState(0.85);
   const [color, setColor] = useState("#FFFFFF");
@@ -74,8 +74,8 @@ export default function BrandKitPage() {
       text_watermark: textWatermark,
       watermark_type: watermarkType,
       position,
-      pos_x: 0.85,
-      pos_y: 0.05,
+      pos_x: null,
+      pos_y: null,
       scale,
       opacity,
       color,
@@ -90,7 +90,8 @@ export default function BrandKitPage() {
     };
 
     try {
-      await api.post("/api/brand-kits", payload);
+      const saved = await api.post("/api/brand-kits", payload);
+      if (!saved.ok) throw new Error(saved.error || "Brand Kit could not be saved.");
       setShowCreateModal(false);
       setName("");
       fetchKits();

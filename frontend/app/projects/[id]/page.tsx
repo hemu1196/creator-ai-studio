@@ -1,4 +1,8 @@
 "use client";
+import MediaActions from "@/components/MediaActions";
+import RecoverableVideo from "@/components/RecoverableVideo";
+
+import { downloadClip, downloadZip, mediaUrl } from "@/lib/api";
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -133,7 +137,7 @@ export default function ClipResultsPage() {
         setBatchActionMsg(res.data?.message || "Rendering batch initiated!");
         fetchProject();
         setTimeout(() => setBatchActionMsg(null), 4000);
-      }
+      } else { setBatchActionMsg(res.error || "Unable to render. Review permissions and check disk space."); }
     } catch (err) {
       console.error(err);
     }
@@ -141,7 +145,8 @@ export default function ClipResultsPage() {
 
   const handleRenderSingle = async (clipId: string) => {
     try {
-      await api.post(`/api/clips/${clipId}/render`);
+      const result = await api.post(`/api/clips/${clipId}/render`);
+      if (!result.ok) setBatchActionMsg(result.error || "Unable to render. Review project permissions first.");
       fetchProject();
     } catch (err) {
       console.error(err);
@@ -156,11 +161,14 @@ export default function ClipResultsPage() {
     );
   }
 
+  if (!project) return <div role="alert" className="p-8">Project could not be loaded. Check the local engine and project address. <a href="/dashboard">Return to projects</a></div>;
   const clips = project?.clips || [];
   const anyRendered = clips.some((c: any) => c.status === "rendered");
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <MediaActions project={project}/>
+      <a className="saas-btn-secondary mb-5 inline-flex" href={`/copyright?project=${id}`}>Review copyright permissions</a>
       {/* Back button & Title */}
       <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center">
         <div>
@@ -175,7 +183,7 @@ export default function ClipResultsPage() {
             {project?.title}
           </h1>
           <p className="mt-1 text-xs text-gray-400">
-            Source: {project?.source_filename} • {Math.floor((project?.duration || 0) / 60)}m {Math.floor((project?.duration || 0) % 60)}s • {clips.length} Suggested Shorts
+            Source: {project?.source_filename} • {Math.floor((project?.duration || 0) / 60)}m {Math.floor((project?.duration || 0) % 60)}s • {clips.length} {project?.creation_mode === "long" ? "suggested Shorts" : "editable video"}
           </p>
           <div className="mt-2.5 flex items-center gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-300">
@@ -233,7 +241,14 @@ export default function ClipResultsPage() {
 
           {anyRendered && (
             <a
-              href={`/api/projects/${id}/export-zip`}
+              href={mediaUrl(`/api/projects/${id}/export-zip`)}
+              onClick={async event => {
+                event.preventDefault();
+                const link=event.currentTarget; link.textContent="Preparing ZIP…";
+                try { await downloadZip(String(id)); }
+                catch(error) { window.alert(error instanceof Error ? error.message : "ZIP export failed."); }
+                finally { link.textContent="Download ZIP"; }
+              }}
               download
               className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-emerald-500/20 hover:opacity-95 transition no-underline"
             >
@@ -278,7 +293,7 @@ export default function ClipResultsPage() {
       {/* Suggested Clips Grid */}
       <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {clips.map((clip: any, idx: number) => {
-          const isRendered = clip.status === "rendered" && clip.rendered_video_path;
+          const isRendered = !!clip.rendered_url;
           const isRendering = clip.status === "rendering";
 
           return (
@@ -290,16 +305,16 @@ export default function ClipResultsPage() {
                 {/* 9:16 Video Preview Frame */}
                 <div className="relative aspect-[9/16] w-full overflow-hidden bg-black">
                   {isRendered ? (
-                    <video
-                      src={`/storage/renders/${clip.id}.mp4`}
+                    <RecoverableVideo clipId={clip.id}
+                      src={mediaUrl(clip.rendered_url)}
                       controls
                       className="h-full w-full object-cover"
                     />
                   ) : (
                     <div className="relative h-full w-full">
-                      {clip.thumbnail_path && (
+                      {clip.thumbnail_url && (
                         <img
-                          src={`/storage/thumbnails/${clip.thumbnail_path.split("/").pop()}`}
+                          src={mediaUrl(clip.thumbnail_url)}
                           alt={clip.title}
                           className="h-full w-full object-cover opacity-80"
                         />
@@ -325,7 +340,7 @@ export default function ClipResultsPage() {
                   {/* Top Status & Score Badges */}
                   <div className="absolute top-3 left-3 flex items-center gap-1.5">
                     <span className="rounded-lg bg-black/70 px-2 py-0.5 text-[11px] font-extrabold text-indigo-400 backdrop-blur-sm border border-indigo-500/30">
-                      ★ {clip.score?.toFixed(0)}/100
+                      {clip.creation_mode === "long" ? `★ ${clip.score?.toFixed(0)}/100` : "Creator-selected"}
                     </span>
                     <span className="rounded-lg bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-gray-300 backdrop-blur-sm">
                       #{idx + 1}
@@ -343,7 +358,7 @@ export default function ClipResultsPage() {
 
                 {/* Content Details */}
                 <div className="p-4">
-                  <h3 className="text-sm font-bold text-white line-clamp-1">{clip.title}</h3>
+                  <h3 className="text-sm font-bold text-white line-clamp-1">{clip.title}</h3><a className="text-indigo-300 text-sm" href={`/timeline/${clip.id}`}>Scene / long-form editor →</a>
                   <p className="mt-1 text-xs text-gray-400 line-clamp-2 leading-relaxed">
                     {clip.description}
                   </p>
@@ -366,7 +381,12 @@ export default function ClipResultsPage() {
 
                 {isRendered ? (
                   <a
-                    href={`/storage/renders/${clip.id}.mp4`}
+                    href={mediaUrl(`/api/clips/${clip.id}/download`)}
+              onClick={async (event) => {
+                event.preventDefault();
+                try { await downloadClip(clip.id); }
+                catch (error) { window.alert(error instanceof Error ? error.message : "Download failed."); }
+              }}
                     download={`${clip.title.replace(/[^a-zA-Z0-9]/g, "_")}.mp4`}
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow hover:bg-emerald-500 transition no-underline flex-1"
                   >
