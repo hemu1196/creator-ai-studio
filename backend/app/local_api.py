@@ -15,7 +15,7 @@ def status():
     local_only()
     from app.services.resource_monitor import snapshot
     cache=Path(os.getenv('XDG_CACHE_HOME',str(Path.home()/'.cache')))/'whisper'
-    return {'mode':'local','resources':snapshot(),'max_upload_bytes':MAX_UPLOAD_SIZE_BYTES,'minimum_free_bytes':local_storage.reserve_bytes(),'cached_models':[p.stem for p in cache.glob('*.pt') if p.is_file()], 'ffmpeg_available':Path(FFMPEG_PATH).is_file(),'ffprobe_available':Path(FFPROBE_PATH).is_file(),'cleanup':local_storage.preview(),'voice_note':'Uploaded narration works locally. AI synthesis requires an explicitly configured private GPU service.'}
+    return {'mode':'local','resources':snapshot(),'max_upload_bytes':MAX_UPLOAD_SIZE_BYTES,'minimum_free_bytes':local_storage.reserve_bytes(),'cached_models':[p.stem for p in cache.glob('*.pt') if p.is_file()], 'ffmpeg_available':Path(FFMPEG_PATH).is_file(),'ffprobe_available':Path(FFPROBE_PATH).is_file(),'cleanup':local_storage.preview(),'voice_note':'Original audio and uploaded narration are supported. AI synthesis has been removed.'}
 
 @router.get('/cleanup')
 def cleanup_preview():local_only();return local_storage.preview()

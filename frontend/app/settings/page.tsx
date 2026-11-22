@@ -31,7 +31,7 @@ export default function SettingsPage() {
           System & AI Settings
         </h1>
         <p className="mt-1 text-sm text-gray-400">
-          Core editing runs locally after dependencies and models are installed. Online imports and optional private GPU voices require their own connections.
+          Core editing runs locally after dependencies and models are installed. Online imports require a connection. Original audio and uploaded narration work locally.
         </p>
       </div>
 

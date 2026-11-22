@@ -8,7 +8,6 @@ from app.database import get_db
 from app.models import Project,Clip
 from app.voice_models import NarrationAsset
 from app.voice_api import owner,owned
-from app.services.voice_synthesis import capabilities,NAMED_NARRATORS
 from app.config import VIDEOS_DIR,AUDIO_DIR
 from app.security import cloud_mode
 
@@ -23,15 +22,7 @@ async def create_from_assets(mode:str=Form(...),title:str=Form('My Short'),langu
     if mode not in ('script','audio'):raise HTTPException(422,'Choose Script or Audio creation.')
     if language not in ('auto','en','te','hi'):raise HTTPException(422,'Unsupported language.')
     if not replacement_confirmed:raise HTTPException(422,'Confirm that you own the supplied media and explicitly select this narration.')
-    if voice_mode not in ('uploaded','cloned','narrator'):raise HTTPException(422,'Choose supplied narration or an enabled synthesis voice.')
-    if voice_mode=='cloned':owned(db,profile_id,True)
-    if voice_mode!='uploaded':
-        recent=db.query(NarrationAsset).filter(NarrationAsset.owner_id==owner(),NarrationAsset.synthetic == True,NarrationAsset.created_at>datetime.utcnow()-timedelta(days=1)).count()
-        if recent>=int(os.getenv('USER_DAILY_SYNTHESIS_LIMIT','30')):raise HTTPException(429,'Daily synthesis limit reached.')
-        caps=capabilities()
-        if not caps['available'] or language not in caps['validated_languages']:raise HTTPException(503,caps['reason'] or 'Language not validated.')
-        if not script.strip():raise HTTPException(422,'A script is required for synthesis.')
-        if voice_mode=='narrator' and narrator not in NAMED_NARRATORS:raise HTTPException(422,'Unknown narrator.')
+    if voice_mode != 'uploaded':raise HTTPException(422,'Upload narration. AI synthesis has been removed.')
     if voice_mode=='uploaded' and not audio:raise HTTPException(422,'Supply a real narration file.')
     ext=Path(visual.filename or '').suffix.lower()
     if ext not in ('.mp4','.mov','.webm','.png','.jpg','.jpeg','.webp'):raise HTTPException(422,'Use an authorized MP4/video or PNG/JPEG/WebP visual.')

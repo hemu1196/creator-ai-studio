@@ -30,7 +30,7 @@ def finish_workspace(path,success):
     if marker.exists():
         data=json.loads(marker.read_text());data.update(state='completed' if success else 'failed',finished=time.time());marker.write_text(json.dumps(data))
     from app.security import cloud_mode
-    if cloud_mode() or os.getenv('LOCAL_TEMP_CLEANUP','false').lower()=='true':shutil.rmtree(path)
+    if not success or cloud_mode() or os.getenv('LOCAL_TEMP_CLEANUP','true').lower()=='true':shutil.rmtree(path)
 
 def _live(pid):
     try:os.kill(int(pid),0);return True
@@ -62,7 +62,7 @@ def preview():
     # Fingerprint includes modification time so an old confirmation cannot remove a new file.
     fingerprint=[(c['path'],c['bytes'],Path(c['path']).stat().st_mtime_ns) for c in candidates]
     token=hashlib.sha256(json.dumps(fingerprint).encode()).hexdigest()[:20]
-    return {'candidates':candidates,'reclaimable_bytes':sum(c['bytes'] for c in candidates),'confirmation':token,'policy':{'temporary_hours':hours,'export_days':days,'auto_new_temporary':os.getenv('LOCAL_TEMP_CLEANUP','false').lower()=='true'}}
+    return {'candidates':candidates,'reclaimable_bytes':sum(c['bytes'] for c in candidates),'confirmation':token,'policy':{'temporary_hours':hours,'export_days':days,'auto_new_temporary':os.getenv('LOCAL_TEMP_CLEANUP','true').lower()=='true'}}
 
 def apply(confirmation):
     plan=preview()
@@ -73,3 +73,15 @@ def apply(confirmation):
         if path.is_dir():shutil.rmtree(path)
         else:path.unlink()
     return {'removed_count':len(plan['candidates']),'reclaimed_bytes':plan['reclaimable_bytes']}
+
+
+def cleanup_abandoned():
+    """Remove only expired marked intermediate workspaces, never ZIPs or user media."""
+    if os.getenv('LOCAL_TEMP_CLEANUP','true').lower() != 'true':return 0
+    removed=0
+    for item in preview()['candidates']:
+        if item['kind'] != 'marked temporary workspace':continue
+        path=Path(item['path'])
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path);removed+=1
+    return removed

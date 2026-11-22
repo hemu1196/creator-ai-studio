@@ -13,6 +13,7 @@ export default function LocalStorage(){
  <h2 className="font-bold text-white">Local Mode · Storage & cleanup</h2>
  <p>Free: {gib(state.resources.disk_free_bytes)} · Safety reserve: {gib(state.minimum_free_bytes)} · Upload limit: {gib(state.max_upload_bytes)}</p>
  {!state.resources.disk_ready&&<p role="alert" className="text-amber-300">Low disk space. Processing is blocked until enough space is available.</p>}
+ <p>Local worker: {state.resources.live_workers > 0 ? "Available" : "Not ready"} ({state.resources.worker_mode || "background worker"})</p>
  <p>Cached transcription models: {state.cached_models.join(", ")||"None — run ./download-model.sh tiny before transcribing."}</p>
  <p>FFmpeg: {state.ffmpeg_available?"Available":"Missing — see LOCAL_SETUP.md"}. {state.voice_note}</p>
  <p>Cleanup preview: {gib(state.cleanup.reclaimable_bytes)} in {state.cleanup.candidates.length} items. Originals, saved projects, completed MP4s, databases, models and keys are excluded.</p>

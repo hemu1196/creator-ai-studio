@@ -154,12 +154,13 @@ export async function checkEngineHealth(): Promise<EngineStatus> {
   const res = await safeFetch<any>("/api/health", { method: "GET" }, 5000);
   if (res.ok && res.data) {
     if (res.data.status === "healthy") {
+      const ready = await safeFetch<any>('/api/ready', {method:'GET'}, 5000);
       return {
         online: true,
         status: "online",
         mode: res.data.mode,
         service: res.data.service || "creator-ai-studio",
-        message: "AI Processing Engine is connected and operational.",
+        message: ready.ok ? "Local engine and worker are ready." : "Engine connected; worker or disk is not ready. Check Settings and local logs.",
       };
     }
     if (res.data.status === "showcase") {

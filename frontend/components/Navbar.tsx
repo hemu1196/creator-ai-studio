@@ -30,7 +30,7 @@ export default function Navbar() {
     { href: "/copyright", label: "Rights", icon: ShieldCheck },
     { href: "/settings", label: "Settings", icon: Settings },
     { href: "/account", label: "Account", icon: ShieldCheck },
-    { href: "/voice-studio", label: "My AI Voices", icon: Activity },
+
   ];
 
   return (
@@ -194,7 +194,7 @@ export default function Navbar() {
                   Local Mode uses SQLite, local Whisper weights and FFmpeg on your computer. Uploads and exports stay on disk. No account or cloud credentials are required.
                 </p>
                 <p className="text-[11px] leading-relaxed text-gray-400">
-                  To start the local editor, run <code className="rounded bg-black/40 px-1 py-0.5 text-indigo-300">./start.sh</code> on your computer. See Settings for disk space and cleanup previews. AI voices need a separately configured GPU service.
+                  To start the local editor, run <code className="rounded bg-black/40 px-1 py-0.5 text-indigo-300">./start.sh</code> on your computer. See Settings for disk space and cleanup previews. Use original audio or upload your own narration.
                 </p>
               </div>
             </div>

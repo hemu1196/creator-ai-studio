@@ -12,7 +12,7 @@ A local-first video editor that turns your own recordings into captioned Shorts,
 
 | Mode | Local workflow |
 | --- | --- |
-| Long Video → Shorts | Upload your recording, transcribe actual speech, select highlight candidates, review and render. |
+| Long Video → Shorts | Upload your recording, transcribe actual speech, select distinct highlights and render actual MP4s automatically. |
 | Short Video → Short Video | Preserve the source aspect ratio/audio; trim, caption and brand it. |
 | Long Video → Long Video | Edit scenes, canvas, chapters, audio levels and adjustments in the timeline. |
 | Script → Video | Supply matching recorded narration and your own image/video. Review narration and permissions before rendering. |
@@ -20,7 +20,7 @@ A local-first video editor that turns your own recordings into captioned Shorts,
 
 Includes English/Telugu/Hindi transcription and shaped captions, subtitle themes, text/logo watermarks, Brand Kits, decorative Like/Subscribe graphics, saved projects, cancellation, MP4 previews/downloads and batch ZIP exports. Highlight scores are heuristics, not predictions of views or copyright clearance.
 
-**Voice limits:** original audio and uploaded voiceovers work locally. Default Studio AI voices and personal voice cloning require an explicitly configured, validated private Linux/NVIDIA GPU service. They are disabled when unavailable; this is not a CPU voice-cloning product. No model weights or voice recordings are distributed. A script alone does not create narration or generate stock footage: supply your own recording and visual.
+**Audio support:** original video sound and uploaded narration work locally. AI voice cloning, training, narrator selectors and synthesis routes have been removed from the application. Saved recordings and voice records are preserved. Script → Video requires your matching recorded narration and a supplied visual; it does not generate speech or stock footage.
 
 ## Requirements
 
@@ -85,7 +85,7 @@ Large jobs are rejected when estimated working space plus reserve exceeds free s
 
 Ubuntu native installation is **not tested in this release**. Expected prerequisites are Python 3.11–3.13, Node 22+, `ffmpeg`, `libcairo2`, `libharfbuzz0b` and `libfreetype6`; use the same setup/start scripts after installation. Linux ARM64 needs matching Torch/Numba/llvmlite wheels; a native ARM64 build has not been verified. Optional Docker files are retained as reference, not required or certified for this local release.
 
-Windows native operation is **not supported/verified** by the shell launcher. WSL2 Ubuntu is an experimental route, requiring the Ubuntu prerequisites and sufficient disk/RAM. macOS `say` is only used in the developer acceptance fixture generator, not a runtime dependency. Do not assume the optional GPU voice service runs on macOS or CPU-only Linux.
+Windows native operation is **not supported/verified** by the shell launcher. WSL2 Ubuntu is an experimental route, requiring the Ubuntu prerequisites and sufficient disk/RAM. macOS `say` is only used in the developer acceptance fixture generator, not a runtime dependency. AI voice synthesis is not offered by this application.
 
 ## Verification and contributing
 
@@ -100,3 +100,34 @@ Tests use an isolated SQLite database and storage. Small FFmpeg fixtures can be 
 ## License and credits
 
 **No application open-source license has been selected.** Publication alone does not grant permission to redistribute/modify the application; the owner must approve a license before describing it as open source. Dependency licenses remain separate. Credits: OpenAI Whisper, FFmpeg, PyTorch, FastAPI, SQLAlchemy, Next.js/React, Pillow, HarfBuzz, FreeType and Google Noto. Bundled fonts include their SIL OFL notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Only install model weights you are entitled to use, and only process media/voices for which you have the necessary rights.
+
+
+## Local V6 repair workflow
+
+For this Mac's existing checkout:
+
+```bash
+cd /path/to/creator-ai-studio
+./start.sh
+# In a second terminal:
+./health-check.sh
+# To stop only recorded HemLLM processes:
+./stop.sh
+```
+
+Open http://localhost:3000/studio/new. Enter the content owner and confirm your ownership/permission declaration, then choose your video. The Generate button lists missing requirements immediately below the settings. Select captions and branding, then generate. Progress now includes actual MP4 rendering, rather than stopping after suggestions. Review the completed video, open **Review copyright permissions**, acknowledge the current summary, then Download or Download ZIP. Acknowledgment is required for exports and re-renders; it does not certify rights clearance.
+
+A 90-second recording supports **one** distinct 75–90-second clip, not five or seven. Fewer clips are normal when there is insufficient usable speech. A source shorter than the minimum returns an actionable failure; reduce the minimum or use Short → Short. Highlight selection maximizes non-overlapping windows, then uses speech/hook/coherence heuristics. It is not a semantic language model or a guarantee of quality. Review the cut boundaries and transcript.
+
+Short → Short and Long → Long preserve source canvas by default. Shorts exports from Long → Shorts are 1080×1920, 30 fps, H.264/AAC, with your chosen overlays; no mandatory product watermark is added. Script/Audio creation requires a supplied image or sufficiently long video and recorded narration. Listen, review permissions, then render. Audio transcription preserves the spoken language; caption translation and generated voices are unsupported.
+
+Render intermediates are removed after success/failure by default; expired abandoned **marked** workspaces are removed on the local recovery loop. Original uploads, completed MP4s, saved projects, databases, keys, and models are excluded. Settings offers a preview and explicit confirmation for manual cleanup. Set `LOCAL_TEMP_CLEANUP=false` to retain successful intermediate workspaces for diagnostics. See [LOCAL_SETUP.md](LOCAL_SETUP.md) and [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
+Repair verification uses isolated `.repair-test/final-storage`, never your media library. See `LOCAL_RELEASE_REPORT.md` for the current verification scope. Machine-specific repair diagnostics remain local and are ignored by Git.
+
+
+## Release verification
+
+The current local release passed 124 backend tests, two frontend transport tests and a production build. All five modes rendered real MP4s in an isolated test library. Safari upload → Generate → processing → preview → permissions review → download was exercised, and the downloaded H.264/AAC MP4 played in QuickTime. See [LOCAL_RELEASE_REPORT.md](LOCAL_RELEASE_REPORT.md) for scope and limitations.
+
+Only the `codex/hemllm-v6` branch is approved for this update. Both Vercel configuration roots disable Git-triggered deployments for that branch; GitHub Actions runs manually. Do not merge into main or run a cloud deployment as part of local setup.

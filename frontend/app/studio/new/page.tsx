@@ -81,8 +81,11 @@ export default function StudioNewPage() {
   }, []);
 
   const handleFileSelect = (selectedFile: File) => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setVideoDuration(null);
     setFile(selectedFile);
-    setTitle(selectedFile.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " "));
+    const stem = selectedFile.name.replace(/\.[^/.]+$/, "");
+    setTitle(/^[a-f0-9-]{32,}$/i.test(stem) ? "My video project" : stem.replace(/[-_]/g, " ").replace(/\s+/g, " ").trim());
     const url = URL.createObjectURL(selectedFile);
     setPreviewUrl(url);
     setErrorMessage(null);
@@ -199,7 +202,7 @@ export default function StudioNewPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
-      <section className="saas-card mb-6 p-5 space-y-4"><label className="block">Creation mode<select className="saas-input mt-2 w-full" value={creationMode} onChange={e=>setCreationMode(e.target.value)}><option value="long">Long Video → Shorts</option><option value="short">Short → Short (full video, up to 180 seconds)</option><option value="longform">Long Video → Long Video</option></select></label><div className="flex gap-5"><a href="/create?mode=script" className="text-indigo-300">Script → Video</a><a href="/create?mode=audio" className="text-indigo-300">Audio → Video</a></div><RightsDeclaration value={rights} onChange={setRights}/><VoiceControls value={projectVoice} onChange={setProjectVoice}/><p className="text-sm text-gray-400">Each output can select its own voice in the editor. Generate and listen to each narration before the final render.</p></section>
+      <section className="saas-card mb-6 p-5 space-y-4"><label className="block">Creation mode<select className="saas-input mt-2 w-full" value={creationMode} onChange={e=>setCreationMode(e.target.value)}><option value="long">Long Video → Shorts</option><option value="short">Short → Short (full video, up to 180 seconds)</option><option value="longform">Long Video → Long Video</option></select></label><div className="flex gap-5"><a href="/create?mode=script" className="text-indigo-300">Script → Video</a><a href="/create?mode=audio" className="text-indigo-300">Audio → Video</a></div><RightsDeclaration value={rights} onChange={setRights}/><VoiceControls value={projectVoice} onChange={setProjectVoice}/><p className="text-sm text-gray-400">Original audio is preserved. Upload replacement narration in each clip editor.</p></section>
 
       {isSubmitting && isCloudUpload && <button className="saas-btn-secondary" onClick={()=>cloudUploadController.current?.abort()}>Cancel upload</button>}
       {/* Header & Mode Switcher */}
@@ -733,6 +736,12 @@ export default function StudioNewPage() {
               </div>
             )}
 
+            <div role="status" className="text-sm text-amber-200 space-y-1">
+              {!rights.holder.trim() && <p>To generate: enter the copyright holder / owner in Content rights above.</p>}
+              {!rights.confirmed && <p>To generate: confirm ownership or permission in Content rights above.</p>}
+              {inputTab === 'upload' && !file && <p>Choose a video to generate clips.</p>}
+              {videoDuration !== null && creationMode === 'long' && <p>A {Math.round(videoDuration)}s source supports at most {Math.min(shortsCount,Math.floor(videoDuration/minDuration))} non-overlapping clips of at least {minDuration}s. Fewer may qualify. Reduce the minimum for shorter sources.</p>}
+            </div>
             {/* Generate Action Button */}
             <div className="pt-2">
               <button

@@ -18,6 +18,11 @@ def snapshot():
         try:workers.append(now-json.loads(path.read_text())['at'])
         except (OSError,ValueError,KeyError):continue
     result={'disk_free_bytes':disk.free,'disk_total_bytes':disk.total,'disk_ready':disk.free>=reserve,'live_workers':sum(age<180 for age in workers)}
+    from app.security import cloud_mode
+    if not cloud_mode():
+        from app.services.background_worker import executor
+        result['worker_mode']='embedded local executor'
+        result['live_workers']=int(not executor._shutdown)
     try:result['load_average']=list(os.getloadavg())
     except OSError:pass
     for field,name in [('container_memory_bytes','memory.current'),('container_memory_limit_bytes','memory.max')]:

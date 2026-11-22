@@ -157,9 +157,11 @@ def run_project_pipeline(project_id: str):
         project.current_stage = "Generating Clip Previews"
         db.commit()
 
+        selected_ids = []
         for c_data in suggested_clips:
             existing = db.query(Clip).filter(Clip.project_id == project.id, Clip.start_time == c_data["start_time"], Clip.end_time == c_data["end_time"]).first()
             if existing:
+                selected_ids.append(existing.id)
                 continue
             thumb_path = str(THUMBNAILS_DIR / f"{project.id}_{c_data['start_time']:.0f}.jpg")
             generate_thumbnail(project.source_path, c_data["start_time"] + 1.0, thumb_path)
@@ -188,7 +190,24 @@ def run_project_pipeline(project_id: str):
             )
             clip.owner_id = project.owner_id
             db.add(clip)
+            db.flush()
+            selected_ids.append(clip.id)
 
+        db.commit()
+        if not cloud_mode():
+            clips = db.query(Clip).filter(Clip.project_id == project_id, Clip.id.in_(selected_ids)).all()
+            if not clips:raise ValueError('No distinct speech highlights fit the requested duration. Reduce the minimum or use Short-to-Short.')
+            from app.services.processes import check_cancel
+            for index, item in enumerate(clips):
+                check_cancel()
+                project.progress = 85 + int(14 * index / len(clips))
+                project.current_stage = f'Rendering MP4 {index + 1} of {len(clips)}'
+                db.commit()
+                if item.status != "rendered" or not item.rendered_video_path or not Path(item.rendered_video_path).is_file():
+                    run_clip_render(item.id)
+                db.expire_all()
+                item = db.get(Clip, item.id)
+                if item.status != 'rendered':raise ValueError(item.error_message or 'Clip rendering failed.')
         from datetime import datetime
         project.completed_at=datetime.utcnow()
         project.status = "completed"
@@ -221,6 +240,7 @@ def run_clip_render(clip_id: str):
     Background worker task for rendering a single clip to Full HD MP4.
     """
     db: Session = SessionLocal()
+    output_mp4 = None
     try:
         clip = db.query(Clip).filter(Clip.id == clip_id).first()
         if not clip:
@@ -322,6 +342,7 @@ def run_clip_render(clip_id: str):
         db.commit()
 
     except Exception as e:
+        if output_mp4:Path(output_mp4).unlink(missing_ok=True)
         logger.error(f"Error rendering clip {clip_id}: {e}\n{traceback.format_exc()}")
         try:
             c = db.query(Clip).filter(Clip.id == clip_id).first()

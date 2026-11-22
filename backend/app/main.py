@@ -27,11 +27,19 @@ import asyncio
 
 @asynccontextmanager
 async def lifespan(app):
+    app.state.local_worker_ready = False
     async def recover():
         while True:
             if not cloud_mode():
                 from app.services.jobs import recover_local_jobs
+                from app.services.background_worker import executor
+                if not app.state.local_worker_ready:
+                    await asyncio.wrap_future(executor.submit(lambda: True))
                 await asyncio.to_thread(recover_local_jobs)
+                app.state.local_worker_ready = not executor._shutdown
+                app.state.local_worker_at = __import__("time").time()
+                from app.services.local_storage import cleanup_abandoned
+                await asyncio.to_thread(cleanup_abandoned)
             await asyncio.sleep(30)
     task=asyncio.create_task(recover()) if not cloud_mode() else None
     try:yield
@@ -68,6 +76,7 @@ app.include_router(router)
 app.include_router(cloud_router)
 from app.asset_uploads import router as asset_router
 app.include_router(asset_router)
+voice_router.routes[:] = [route for route in voice_router.routes if route.path in ('/api/narrations/{id}', '/api/clips/{clip_id}/voiceover', '/api/clips/{id}/script')]
 app.include_router(voice_router)
 app.include_router(creation_router)
 app.include_router(rights_router)
@@ -90,7 +99,9 @@ def readiness():
     from app.services.resource_monitor import snapshot
     from app.database import engine
     from sqlalchemy import text
-    checks={'database':False,'disk':False,'worker':not cloud_mode(),'cleanup':not cloud_mode()}
+    checks={'database':False,'disk':False,'worker':False,'cleanup':not cloud_mode()}
+    if not cloud_mode():
+        checks['worker'] = bool(getattr(app.state,'local_worker_ready',False)) and __import__('time').time() - getattr(app.state,'local_worker_at',0) < 90
     try:
         with engine.connect() as conn:checks['database']=conn.execute(text('SELECT 1')).scalar()==1
         state=snapshot();checks['disk']=state['disk_ready']

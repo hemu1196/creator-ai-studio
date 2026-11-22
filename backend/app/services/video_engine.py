@@ -152,7 +152,7 @@ def render_vertical_clip(
     completed=False
     image_input = Path(source_path).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
     try:
-        input_args = (["-loop", "1"] if image_input else []) + ["-ss", str(start_time), "-t", str(duration), "-i", source_path]
+        input_args = (["-loop", "1"] if image_input else []) + (["-ss", str(start_time)] if start_time > 0 else []) + ["-t", str(duration), "-i", source_path]
         current_input_idx = 1
         filter_chains = []
 

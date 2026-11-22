@@ -137,7 +137,7 @@ export default function ClipResultsPage() {
         setBatchActionMsg(res.data?.message || "Rendering batch initiated!");
         fetchProject();
         setTimeout(() => setBatchActionMsg(null), 4000);
-      }
+      } else { setBatchActionMsg(res.error || "Unable to render. Review permissions and check disk space."); }
     } catch (err) {
       console.error(err);
     }
@@ -145,7 +145,8 @@ export default function ClipResultsPage() {
 
   const handleRenderSingle = async (clipId: string) => {
     try {
-      await api.post(`/api/clips/${clipId}/render`);
+      const result = await api.post(`/api/clips/${clipId}/render`);
+      if (!result.ok) setBatchActionMsg(result.error || "Unable to render. Review project permissions first.");
       fetchProject();
     } catch (err) {
       console.error(err);
@@ -160,6 +161,7 @@ export default function ClipResultsPage() {
     );
   }
 
+  if (!project) return <div role="alert" className="p-8">Project could not be loaded. Check the local engine and project address. <a href="/dashboard">Return to projects</a></div>;
   const clips = project?.clips || [];
   const anyRendered = clips.some((c: any) => c.status === "rendered");
 

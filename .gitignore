@@ -72,3 +72,13 @@ storage/*.db-*
 *.safetensors
 *.db
 *.db-*
+
+# Isolated V6 repair fixtures and independent build verification
+.repair-test/
+frontend/.next*/
+
+# Local machine diagnostics are not release source
+LOCAL_REPAIR_REPORT.md
+.local-release/
+.vercel/
+frontend/.vercel/

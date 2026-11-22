@@ -28,20 +28,10 @@ def test_asset_destination_binding_and_no_cloud_multipart(cloud_client,asset_for
  assert client.post('/api/clips/alice-clip/voiceover',headers=bearer('alice'),json=payload).status_code==403
  assert client.post('/api/watermark/upload-logo',headers=bearer('alice'),files={'file':('owned.png',png())}).status_code==409
 
-def test_private_transport_authentication_and_consent(cloud_client,asset_form):
- client,bearer,factory=cloud_client
- p=client.post('/api/voices',headers=bearer('alice'),json={'name':'Private'}).json()
- target='/api/voices/'+p['id']+'/recordings'
- payload=asset_form(target,{'reference':('ref.wav',b'owned private speech'),'challenge':('challenge.wav',b'challenge')},{'consent':'false','consent_version':'owned-voice-v1'})
- assert all(b'owned private speech' not in data for data in asset_form.objects.values())
- assert client.post(target,headers=bearer('alice'),json=payload).status_code==422
- assert not asset_form.deleted  # Reject consent before downloading or decrypting recordings.
- bad=asset_form(target,{'reference':('ref.wav',b'owned private speech')},{'consent':'true','consent_version':'owned-voice-v1'})
- id=bad['_asset_form']['files']['reference']
- with factory() as db:
-  item=db.get(UploadSession,id);asset_form.objects[item.local_path]=b'tampered';item.file_size=8;db.commit()
- r=client.post(target,headers=bearer('alice'),json=bad)
- assert r.status_code==422 and 'authentication' in r.json()['detail']
+def test_retired_voice_transport_is_unavailable(cloud_client):
+ client,bearer,_=cloud_client
+ assert client.post('/api/voices',headers=bearer('alice'),json={'name':'Private'}).status_code==404
+
 
 def test_asset_limits_and_encryption_required(cloud_client,monkeypatch):
  client,bearer,_=cloud_client
@@ -166,6 +156,8 @@ def test_failed_project_retention_keeps_history(cloud_client,monkeypatch):
  finally:source.unlink(missing_ok=True)
 
 def test_worker_and_cleanup_signal_expiry(monkeypatch,tmp_path):
+ from app import security
+ monkeypatch.setattr(security,'cloud_mode',lambda:True)
  from app.services import resource_monitor as monitor
  monkeypatch.setattr(monitor,'TEMP_DIR',tmp_path)
  monitor.worker_signal('cpu');monitor.write_signal('cleanup-status.json',{'at':time.time(),'ok':True})

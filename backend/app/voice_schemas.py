@@ -15,6 +15,7 @@ def validate_settings(settings,db,owner):
     from fastapi import HTTPException
     from app.voice_models import VoiceProfile,NarrationAsset
     from app.services.voice_synthesis import NAMED_NARRATORS
+    if settings.mode in ('cloned','narrator'):raise HTTPException(422,'AI synthesis has been removed. Keep original audio or upload narration.')
     if settings.mode!='original' and not settings.replacement_confirmed:
         raise HTTPException(422,'Explicitly confirm voice replacement before saving it.')
     if settings.mode=='cloned':

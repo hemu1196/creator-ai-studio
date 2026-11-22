@@ -101,7 +101,7 @@ def transcribe_audio(
             decode_lang = language
 
         # Prompt for preserving mixed-language technical terms
-        init_prompt = LANGUAGE_PROMPTS.get(decode_lang or "en", None)
+        init_prompt = LANGUAGE_PROMPTS.get(decode_lang, None)
 
         # Transcribe with task="transcribe" to preserve native language (NEVER translate)
         result = model.transcribe(

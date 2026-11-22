@@ -10,10 +10,22 @@
 - **Video cannot play:** confirm the render completed, refresh the project, and check that its media still exists. Export uses H.264/AAC, yuv420p, faststart and range serving. An HTML/JSON error is not video. Missing media cannot be recovered by extending retention.
 - **Export asks for rights review:** open the project's copyright permissions, review its current summary and acknowledge it. A declaration is not legal clearance.
 - **Script creation fails:** supply real narration closely matching the script, plus a visual long enough for the recording. The app never silently loops an insufficient video or invents voice audio.
-- **AI voices disabled:** expected without a private validated Linux/NVIDIA service. Use original sound or Upload My Voiceover. Personal cloning also requires consent and ownership review.
+- **AI voice options missing:** intentional. Cloning, training and synthetic narrators were removed. Use original sound or upload narration; stored recordings remain preserved.
 - **Cancel seems slow:** Whisper can finish its current inference stage before cancellation is checked. FFmpeg subprocess cancellation is cooperative. Wait for cancelled status before deletion; do not repeatedly start the same job.
 - **Restart after interruption:** queued jobs resume, expired running leases retry within limits. Review failed jobs and retry from the UI. An active lease is not stolen immediately.
-- **Build helper permission:** use `npm run build -- --webpack` with local BACKEND_URL set, as documented. No deployment command is needed.
+- **Build:** use `BACKEND_URL=http://127.0.0.1:8000 npm run build` in frontend/. Set the same address when serving a local production build. No deployment is needed.
 - **Unsupported operating system:** Windows native launcher and Ubuntu/ARM64 execution are unverified. Do not treat an optional Docker configuration as proof of support.
 
 Before sharing a bug report, remove credentials, signed download links, personal transcripts, voice samples, private video frames and full local paths. Include OS, tool versions, creation mode and a small synthetic reproduction. Never publish environment files or the SQLite database.
+
+
+## Generate button and real rendering
+
+- **Button disabled after selecting a video:** the owner field and permission checkbox in Content rights are also required. The editor now lists each missing requirement beside Generate. The preview alone never proves the form is valid.
+- **Only suggestions, no MP4:** local generation now renders clips before project completion. Old projects created before the repair may still need Render All Clips after permissions review. A failed render exposes its actual error. Missing projects show a recoverable message instead of crashing.
+- **90 seconds but seven clips requested:** only one distinct 75–90-second window fits. Lower the minimum duration or provide a longer recording. No overlapping copies or synthetic highlights are added to fill a count. No speech yields no speech highlights.
+- **Settings changed but export looks old:** wait for rendering, reopen the clip, and re-render after changes. Existing successful files remain until explicit deletion. Caption language is same-as-spoken; translation is not implemented.
+- **Whisper or cancellation takes time:** local Whisper inference is CPU-bound and cooperative cancellation is checked between model stages. FFmpeg is terminated during cancellation. Do not delete media until cancellation completes.
+- **Chrome automation cannot upload:** only automated testing through the extension requires its file-URL setting. This does not block a person's normal file selection. During repair, the user chose to skip browser upload verification; API upload/render and browser playback are separately documented.
+
+Logs: `.local-run/backend.log` contains job/render errors; `.local-run/frontend.log` contains frontend and proxy errors. `/api/health` identifies Local Mode; `/api/ready` reports service readiness, not the availability of every optional model. Settings lists cached models and disk space. Missing/corrupt Whisper weights fail explicitly without downloading or inventing captions.

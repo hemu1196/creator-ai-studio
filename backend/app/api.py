@@ -254,6 +254,14 @@ async def upload_video(
     rights=declaration(rights_json)
     from app.branding_settings import validate_branding
     branding=validate_branding(branding_json,db)
+    import math
+    if not all(math.isfinite(v) for v in (min_duration, max_duration)) or not 1 <= min_duration <= max_duration <= 180:
+        raise HTTPException(422, 'Choose durations between 1 and 180 seconds with minimum no greater than maximum.')
+    if language not in ('auto','en','te','hi') or caption_language != 'same':
+        raise HTTPException(422, 'Use auto, English, Telugu or Hindi; captions preserve the spoken language. Translation is not supported.')
+    from app.services.local_storage import require_space
+    try:require_space(256 * 1024**2)
+    except ValueError as exc:raise HTTPException(507,str(exc)) from exc
     total_size = 0
     with open(dest_path, "wb") as f:
         while chunk := await file.read(1024 * 1024):

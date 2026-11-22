@@ -136,7 +136,7 @@ def test_account_deletion_requires_explicit_confirmation(cloud_client,monkeypatc
  r=client.post('/api/account/delete',headers=bearer('alice'),json={'confirmation':'DELETE MY ACCOUNT'});assert r.status_code==200,r.text
  assert client.get('/api/account/deletion',headers=bearer('alice')).json()['status']=='requested'
  assert client.get('/api/account/deletion',headers=bearer('bob')).json()['status']=='none'
- assert client.post('/api/voices',headers=bearer('alice'),json={'name':'No new data after deletion request'}).status_code==403
+ assert client.post('/api/voices',headers=bearer('alice'),json={'name':'Retired endpoint'}).status_code==404
 
 
 def test_private_workspace_cleanup_skips_active_work(tmp_path,monkeypatch):

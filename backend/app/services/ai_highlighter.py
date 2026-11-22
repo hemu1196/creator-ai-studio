@@ -168,26 +168,8 @@ def detect_highlight_clips(
         all_text = " ".join([s.get("text", "") for s in segments[:5]])
         detected_lang = detect_text_language(all_text)
 
-    if not segments:
-        effective_count = min(target_count, max(1, int(video_duration // min_duration)))
-        clips = []
-        for i in range(effective_count):
-            start = i * min_duration
-            if start + min_duration > video_duration and i > 0:
-                break
-            end = min(video_duration, start + min_duration)
-            clips.append({
-                "title": f"Highlight Moment {i + 1}",
-                "description": f"Extracted {end - start:.1f}s highlight from {start:.1f}s to {end:.1f}s",
-                "hook": "⚡ Watch Till The End",
-                "start_time": round(start, 2),
-                "end_time": round(end, 2),
-                "duration": round(end - start, 2),
-                "score": 80.0,
-                "reasoning": "Fallback duration-partitioned moment.",
-                "language": detected_lang
-            })
-        return clips
+    if not segments or video_duration < min_duration:
+        return []
 
     # Sliding window search over segments
     candidates = []
@@ -197,7 +179,7 @@ def detect_highlight_clips(
         seg_i = segments[i]
         start_t = float(seg_i.get("start", 0))
 
-        if start_t + min_duration > video_duration + 2.0:
+        if start_t + min_duration > video_duration:
             break
 
         window_text = []
@@ -205,7 +187,7 @@ def detect_highlight_clips(
 
         for j in range(i, n):
             seg_j = segments[j]
-            end_t = float(seg_j.get("end", 0))
+            end_t = min(video_duration, float(seg_j.get("end", 0)))
             dur = end_t - start_t
             window_text.append(seg_j.get("text", ""))
 
@@ -246,31 +228,25 @@ def detect_highlight_clips(
             "start_time": 0.0,
             "end_time": round(total_dur, 2),
             "duration": round(total_dur, 2),
-            "score": 85.0,
-            "reasoning": "High retention opening sequence.",
+            "score": 0.0,
+            "reasoning": "Opening excerpt; no sentence-aligned window fit. Review before publishing.",
             "language": detected_lang
         }]
 
-    # Sort candidates by composite quality score descending
-    candidates.sort(key=lambda x: x["score"], reverse=True)
-
-    # Diversity filter: strictly non-overlapping highlights
-    selected = []
-    for cand in candidates:
-        if len(selected) >= target_count:
-            break
-
-        overlaps = False
-        for s in selected:
-            # Overlap condition: intervals intersect by more than 15 seconds
-            max_start = max(cand["start_time"], s["start_time"])
-            min_end = min(cand["end_time"], s["end_time"])
-            if min_end - max_start > 15.0:
-                overlaps = True
-                break
-
-        if not overlaps:
-            selected.append(cand)
+    # Interval scheduling maximizes distinct count, then heuristic score.
+    # Quality-first greedy selection can strand large usable speech gaps.
+    from bisect import bisect_right
+    candidates.sort(key=lambda c: c['end_time'])
+    ends = [c['end_time'] for c in candidates]
+    table = [[[] for _ in range(target_count + 1)] for _ in range(len(candidates) + 1)]
+    rank = lambda items: (len(items), sum(c['score'] for c in items))
+    for index, cand in enumerate(candidates):
+        previous = bisect_right(ends, cand['start_time'] + 0.001, 0, index)
+        for count in range(1, target_count + 1):
+            skip = table[index][count]
+            take = table[previous][count - 1] + [cand]
+            table[index + 1][count] = max((skip, take), key=rank)
+    selected = table[-1][target_count]
 
     # Sort chronologically by start_time
     selected.sort(key=lambda x: x["start_time"])
