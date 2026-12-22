@@ -38,7 +38,6 @@ brew install python@3.13 node@22 ffmpeg cairo harfbuzz freetype
 export PATH="$(brew --prefix python@3.13)/libexec/bin:$(brew --prefix node@22)/bin:$PATH"
 git clone https://github.com/hemu1196/creator-ai-studio.git
 cd creator-ai-studio
-git checkout codex/hemllm-v6
 ./setup.sh
 ./download-model.sh base
 ./start.sh
@@ -101,20 +100,9 @@ Tests use an isolated SQLite database and storage. Small FFmpeg fixtures can be 
 **No application open-source license has been selected.** Publication alone does not grant permission to redistribute/modify the application; the owner must approve a license before describing it as open source. Dependency licenses remain separate. Credits: OpenAI Whisper, FFmpeg, PyTorch, FastAPI, SQLAlchemy, Next.js/React, Pillow, HarfBuzz, FreeType and Google Noto. Bundled fonts include their SIL OFL notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Only install model weights you are entitled to use, and only process media/voices for which you have the necessary rights.
 
 
-## Local V6 repair workflow
+## Additional V6 Workflow Notes
 
-For this Mac's existing checkout:
-
-```bash
-cd /path/to/creator-ai-studio
-./start.sh
-# In a second terminal:
-./health-check.sh
-# To stop only recorded HemLLM processes:
-./stop.sh
-```
-
-Open http://localhost:3000/studio/new. Enter the content owner and confirm your ownership/permission declaration, then choose your video. The Generate button lists missing requirements immediately below the settings. Select captions and branding, then generate. Progress now includes actual MP4 rendering, rather than stopping after suggestions. Review the completed video, open **Review copyright permissions**, acknowledge the current summary, then Download or Download ZIP. Acknowledgment is required for exports and re-renders; it does not certify rights clearance.
+Open `http://localhost:3000/studio/new`, enter the content owner, confirm your ownership/permission declaration, choose your video, and configure captions and branding before generating. Progress includes actual MP4 rendering, rather than stopping after suggestions. Review the completed video, open **Review copyright permissions**, acknowledge the current summary, then Download or Download ZIP. Acknowledgment is required for exports and re-renders; it does not certify rights clearance.
 
 A 90-second recording supports **one** distinct 75–90-second clip, not five or seven. Fewer clips are normal when there is insufficient usable speech. A source shorter than the minimum returns an actionable failure; reduce the minimum or use Short → Short. Highlight selection maximizes non-overlapping windows, then uses speech/hook/coherence heuristics. It is not a semantic language model or a guarantee of quality. Review the cut boundaries and transcript.
 
