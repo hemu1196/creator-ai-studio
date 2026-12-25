@@ -85,6 +85,13 @@ Ubuntu native installation is **not tested in this release**. Expected prerequis
 
 Windows native operation is **not supported/verified** by the shell launcher. WSL2 Ubuntu is an experimental route, requiring the Ubuntu prerequisites and sufficient disk/RAM. macOS `say` is only used in the developer acceptance fixture generator, not a runtime dependency. AI voice synthesis is not offered by this application.
 
+## Key Engineering Decisions
+
+- **Atomic export replacement:** Renders write to marked temporary workspaces and swap atomically so failed exports never corrupt the previous finished MP4.
+- **Loopback-only security boundary:** Local services bind to loopback and reject foreign `Host`/`Origin` headers rather than exposing a single-user tool to LAN/public networks.
+- **Disk-space admission guards & safe cleanup:** Jobs reserve 2 GiB plus estimated workspace before starting; manual cleanup requires a matching preview fingerprint.
+- **Dual transcript preservation:** Whisper's automatic output and user-edited transcripts are stored separately so retries reuse automatic output without overwriting manual edits.
+
 ## Verification and contributing
 
 ```bash
@@ -93,7 +100,7 @@ PYTHONPATH=backend backend/venv/bin/python -m pytest backend/tests -q
 (cd frontend && BACKEND_URL=http://127.0.0.1:8000 npm run build -- --webpack)
 ```
 
-Tests use an isolated SQLite database and storage. Small FFmpeg fixtures can be generated locally; larger speech acceptance fixtures are optional and not distributed. See [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and [LOCAL_RELEASE_REPORT.md](LOCAL_RELEASE_REPORT.md) for measured results and limitations. CI is manual (`workflow_dispatch`); Vercel automatic deployment is disabled for main and the development branch. No merge, visibility change or public release is automatic.
+Tests use an isolated SQLite database and storage. Small FFmpeg fixtures can be generated locally; larger speech acceptance fixtures are optional and not distributed. See [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and [LOCAL_RELEASE_REPORT.md](LOCAL_RELEASE_REPORT.md) for measured results and limitations. CI runs on pushes and pull requests to `main` (and via manual `workflow_dispatch`); Vercel automatic deployment is disabled for main and the development branch. No merge, visibility change or public release is automatic.
 
 ## License and credits
 

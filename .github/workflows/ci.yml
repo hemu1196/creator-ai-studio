@@ -1,5 +1,10 @@
 name: Validate V6 local
-on: [workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
 jobs:
   backend:
     runs-on: ubuntu-latest
